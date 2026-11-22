@@ -1,0 +1,11 @@
+{
+  "type": "mekanism:smelting",
+  "input": {
+    "count": 1,
+    "item": "minecraft:nautilus_shell"
+  },
+  "output": {
+    "id": "minecraft:quartz",
+    "count": 1
+  }
+}

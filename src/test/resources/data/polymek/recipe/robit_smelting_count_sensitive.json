@@ -1,0 +1,11 @@
+{
+  "type": "mekanism:smelting",
+  "input": {
+    "count": 2,
+    "item": "minecraft:raw_copper"
+  },
+  "output": {
+    "id": "minecraft:quartz",
+    "count": 1
+  }
+}
