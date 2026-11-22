@@ -24,10 +24,16 @@ base {
 
 java.toolchain.languageVersion = JavaLanguageVersion.of(21)
 
-// GameTest code and deliberately conflicting recipes are opt-in development inputs only.
-if (providers.gradleProperty('polymekGameTests').isPresent()) {
-    sourceSets.main.java.srcDir 'src/gametest/java'
-    sourceSets.main.resources.srcDir 'src/gametest/resources'
+// GameTest code and deliberately conflicting test recipes live in the standard test source set.
+// Development runs load it through the "mods" block below, while the jar task packages only
+// sourceSets.main, so test recipes can never leak into a release build.
+sourceSets {
+    test {
+        // Gradle already adds sourceSets.main.output; this adds NeoForge, Minecraft and the
+        // mod dependencies that GameTests need at compile and runtime.
+        compileClasspath += sourceSets.main.compileClasspath
+        runtimeClasspath += sourceSets.main.runtimeClasspath
+    }
 }
 
 neoForge {
@@ -100,6 +106,8 @@ neoForge {
         // but multi mod projects should define one per mod
         "${mod_id}" {
             sourceSet(sourceSets.main)
+            // Loaded by every development run, never by the jar task.
+            sourceSet(sourceSets.test)
         }
     }
 }

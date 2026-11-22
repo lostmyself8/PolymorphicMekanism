@@ -42,6 +42,12 @@ sh ./gradlew build
 
 The build artifact is located in `build/libs/`. The default filename is `polymek-1.0.0.jar`; the mod ID and version are set by `mod_id` and `mod_version` in `gradle.properties`.
 
+### Development-only GameTests and test recipes
+
+GameTest code and the deliberately conflicting recipes used for manual testing live in the standard `test` source set under `src/test`. Development runs (`runClient`, `runServer`, `runGameTestServer`) load that source set, while `build` packages only `src/main`, so the test recipes are never included in the jar under `build/libs/`.
+
+GameTests are executed by the `runGameTestServer` task, not by Gradle's JUnit `test` task. When changing the Gradle configuration in IntelliJ IDEA, reload the Gradle project once so the generated run configurations pick up the `test` output folders.
+
 ## License
 
 This project is licensed under the [MIT License](LICENSE). Copyright belongs to Lost Myself. Third-party dependencies are licensed under their respective terms.
