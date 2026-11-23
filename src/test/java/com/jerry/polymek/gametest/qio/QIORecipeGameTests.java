@@ -9,7 +9,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
-import mekanism.common.content.qio.PortableQIODashboardInventory;
+import mekanism.common.inventory.PortableQIODashboardInventory;
 import mekanism.common.content.qio.QIOCraftingWindow;
 import mekanism.common.inventory.container.slot.HotBarSlot;
 import mekanism.common.inventory.container.slot.MainInventorySlot;
@@ -24,25 +24,26 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.SimpleContainer;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
-import net.neoforged.neoforge.common.util.FakePlayer;
-import net.neoforged.neoforge.common.util.FakePlayerFactory;
-import net.neoforged.neoforge.gametest.GameTestHolder;
-import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
+import net.minecraft.world.level.block.Block;
+import net.minecraftforge.common.util.FakePlayer;
+import net.minecraftforge.common.util.FakePlayerFactory;
+import net.minecraftforge.gametest.GameTestHolder;
+import net.minecraftforge.gametest.PrefixGameTestTemplate;
 
 /** Exercises native, mixin-transformed QIO windows in a real server level instead of inspecting source strings. */
 @GameTestHolder("polymek")
 @PrefixGameTestTemplate(false)
 public final class QIORecipeGameTests {
-    private static final ResourceLocation APPLE = ResourceLocation.fromNamespaceAndPath("polymek", "qio_conflict_a");
-    private static final ResourceLocation CARROT = ResourceLocation.fromNamespaceAndPath("polymek", "qio_conflict_b");
-    private static final ResourceLocation MILK = ResourceLocation.fromNamespaceAndPath("polymek", "qio_milk_b");
+    private static final ResourceLocation APPLE = new ResourceLocation("polymek", "qio_conflict_a");
+    private static final ResourceLocation CARROT = new ResourceLocation("polymek", "qio_conflict_b");
+    private static final ResourceLocation MILK = new ResourceLocation("polymek", "qio_milk_b");
 
     private QIORecipeGameTests() {
     }
 
     private static TileEntityQIODashboard dashboard(GameTestHelper helper) {
         BlockPos position = new BlockPos(1, 1, 1);
-        helper.setBlock(position, MekanismBlocks.QIO_DASHBOARD.defaultState());
+        helper.setBlock(position, MekanismBlocks.QIO_DASHBOARD.getBlock().defaultBlockState());
         return (TileEntityQIODashboard) helper.getBlockEntity(position);
     }
 
@@ -94,9 +95,9 @@ public final class QIORecipeGameTests {
             expected.add(stack.copy());
         }
         List<ItemStack> captured = target(window).polymek$inputStacks();
-        helper.assertTrue(captured.size() == 9 && ItemStack.listMatches(expected, captured),
+        helper.assertTrue(captured.size() == 9 && RecipeSnapshot.inputsMatch(expected, captured),
                 "A QIO response must retain the complete row-major native grid, including empty slots and counts");
-        captured.getFirst().setCount(42);
+        captured.get(0).setCount(42);
         helper.assertTrue(window.getInputSlot(0).getCount() == 1,
                 "A QIO input capture must not expose its mutable native inventory stacks");
         helper.succeed();
@@ -164,10 +165,10 @@ public final class QIORecipeGameTests {
             window.getInputSlot(0).setStack(new ItemStack(Items.PAPER));
             target(window).polymek$selectRecipe(index == 1 ? CARROT : APPLE);
         }
-        CompoundTag saved = dashboard.saveWithoutMetadata(helper.getLevel().registryAccess());
+        CompoundTag saved = dashboard.saveWithoutMetadata();
         TileEntityQIODashboard restored = new TileEntityQIODashboard(dashboard.getBlockPos(), dashboard.getBlockState());
         restored.setLevel(helper.getLevel());
-        restored.loadWithComponents(saved, helper.getLevel().registryAccess());
+        restored.load(saved);
         for (int index = 0; index < 3; index++) {
             QIOCraftingWindow window = restored.getCraftingWindows()[index];
             window.invalidateRecipe();
@@ -178,15 +179,42 @@ public final class QIORecipeGameTests {
     }
 
     @GameTest(template = "empty", templateNamespace = "polymek", timeoutTicks = 100)
+    public static void blockLootAndPlacementRetainTheSelectedRecipes(GameTestHelper helper) {
+        TileEntityQIODashboard dashboard = dashboard(helper);
+        QIOCraftingWindow[] windows = dashboard.getCraftingWindows();
+        for (int index = 0; index < windows.length; index++) {
+            windows[index].getInputSlot(0).setStack(new ItemStack(Items.PAPER));
+            target(windows[index]).polymek$selectRecipe(index == 1 ? CARROT : APPLE);
+        }
+        ItemStack dropped = Block.getDrops(dashboard.getBlockState(), helper.getLevel(), dashboard.getBlockPos(), dashboard)
+                .stream().filter(stack -> stack.is(MekanismBlocks.QIO_DASHBOARD.asItem())).findFirst().orElseThrow();
+        BlockPos destination = new BlockPos(3, 1, 1);
+        helper.setBlock(destination, dashboard.getBlockState());
+        TileEntityQIODashboard placed = (TileEntityQIODashboard) helper.getBlockEntity(destination);
+        var state = placed.getBlockState();
+        state.getBlock().setPlacedBy(helper.getLevel(), placed.getBlockPos(), state, null, dropped);
+        helper.runAfterDelay(2, () -> {
+            for (int index = 0; index < windows.length; index++) {
+                QIOCraftingWindow loaded = placed.getCraftingWindows()[index];
+                helper.assertTrue((index == 1 ? CARROT : APPLE).equals(target(loaded).polymek$selectedRecipe()),
+                        "Placing a dropped dashboard must restore each window's remembered recipe");
+                helper.assertTrue(loaded.getOutputSlot().getStack().is(index == 1 ? Items.CARROT : Items.APPLE),
+                        "The placed workbench must resolve its saved materials and selected output");
+            }
+            helper.succeed();
+        });
+    }
+
+    @GameTest(template = "empty", templateNamespace = "polymek", timeoutTicks = 100)
     public static void retainsPortableChoicesAcrossInventoryRecreation(GameTestHelper helper) {
         ItemStack stack = new ItemStack(MekanismItems.PORTABLE_QIO_DASHBOARD.get());
-        PortableQIODashboardInventory inventory = new PortableQIODashboardInventory(helper.getLevel(), stack);
+        PortableQIODashboardInventory inventory = new PortableQIODashboardInventory(stack, player(helper).getInventory());
         for (int index = 0; index < 3; index++) {
             QIOCraftingWindow window = inventory.getCraftingWindows()[index];
             window.getInputSlot(0).setStack(new ItemStack(Items.PAPER));
             target(window).polymek$selectRecipe(index == 2 ? CARROT : APPLE);
         }
-        PortableQIODashboardInventory restored = new PortableQIODashboardInventory(helper.getLevel(), stack.copy());
+        PortableQIODashboardInventory restored = new PortableQIODashboardInventory(stack.copy(), player(helper).getInventory());
         for (int index = 0; index < 3; index++) {
             QIOCraftingWindow window = restored.getCraftingWindows()[index];
             helper.assertTrue((index == 2 ? CARROT : APPLE).equals(target(window).polymek$selectedRecipe()), "Portable item must retain each window choice");
@@ -204,7 +232,7 @@ public final class QIORecipeGameTests {
         helper.assertTrue(target(window).polymek$selectedRecipe() == null, "A user material edit must release a no-longer-matching choice");
         helper.assertTrue(window.getOutputSlot().getStack().is(Items.OAK_PLANKS), "The next unrelated recipe must remain usable without a selector");
         window.getInputSlot(0).setStack(new ItemStack(Items.PAPER));
-        ResourceLocation missing = ResourceLocation.fromNamespaceAndPath("polymek", "missing_qio_recipe");
+        ResourceLocation missing = new ResourceLocation("polymek", "missing_qio_recipe");
         target(window).polymek$restoreRecipe(missing);
         window.invalidateRecipe();
         helper.assertTrue(window.getOutputSlot().isEmpty(), "A removed locked recipe must not silently craft the first conflict");

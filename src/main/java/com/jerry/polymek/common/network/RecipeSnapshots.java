@@ -16,6 +16,11 @@ public final class RecipeSnapshots {
         receiver = new WeakReference<>(receiverIn);
     }
 
+    /** Releases the previous screen when Mekanism resets its client state. */
+    public static void clear() {
+        receiver.clear();
+    }
+
     /** Delivers a client packet; packets received after a screen closes are ignored by its receiver. */
     public static void accept(RecipeSnapshot snapshot) {
         Consumer<RecipeSnapshot> activeReceiver = receiver.get();

@@ -1,6 +1,7 @@
 package com.jerry.polymek.client.assemblicator;
 
-import com.illusivesoulworks.polymorph.api.client.PolymorphWidgets;
+import com.illusivesoulworks.polymorph.api.PolymorphApi;
+import com.illusivesoulworks.polymorph.client.recipe.RecipesWidget;
 import com.illusivesoulworks.polymorph.api.client.base.IRecipesWidget;
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
 import org.jetbrains.annotations.Nullable;
@@ -18,7 +19,7 @@ public final class AssemblicatorClientIntegration {
      * Binds the widget to the existing native formulaic assemblicator menu.
      */
     public static void register() {
-        PolymorphWidgets.getInstance().registerWidget(screen -> screen.getMenu() instanceof FormulaicAssemblicatorContainer menu
+        PolymorphApi.client().registerWidget(screen -> screen.getMenu() instanceof FormulaicAssemblicatorContainer menu
                 ? new AssemblicatorRecipesWidget(screen, menu) : null);
     }
 
@@ -26,7 +27,7 @@ public final class AssemblicatorClientIntegration {
      * Resolves the selector created for the current formulaic assemblicator screen.
      */
     public static @Nullable AssemblicatorRecipesWidget recipesWidget(AbstractContainerScreen<?> screen) {
-        IRecipesWidget current = PolymorphWidgets.getInstance().getCurrentWidget();
+        IRecipesWidget current = RecipesWidget.get().orElse(null);
         return current instanceof AssemblicatorRecipesWidget widget && widget.isFor(screen) ? widget : null;
     }
 }

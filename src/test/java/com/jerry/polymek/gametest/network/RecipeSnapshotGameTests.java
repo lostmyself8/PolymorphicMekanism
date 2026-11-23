@@ -10,16 +10,15 @@ import io.netty.buffer.Unpooled;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
-import net.minecraft.core.component.DataComponents;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
-import net.minecraft.network.RegistryFriendlyByteBuf;
+import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
-import net.neoforged.neoforge.gametest.GameTestHolder;
-import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
+import net.minecraftforge.gametest.GameTestHolder;
+import net.minecraftforge.gametest.PrefixGameTestTemplate;
 
 /** Verifies authoritative input identity, picker eligibility, and the real snapshot wire codec. */
 @GameTestHolder("polymek")
@@ -50,9 +49,9 @@ public final class RecipeSnapshotGameTests {
         helper.assertTrue(!snapshot.matchesPresentationContext(17, key, List.of(new ItemStack(Items.SPRUCE_LOG, 3), ItemStack.EMPTY)),
                 "Replacing the material must discard the picker even when the old and new stack counts agree");
         ItemStack renamed = new ItemStack(Items.DIRT, 3);
-        renamed.set(DataComponents.CUSTOM_NAME, Component.literal("Changed picker material"));
+        renamed.setHoverName(Component.literal("Changed picker material"));
         helper.assertTrue(!snapshot.matchesPresentationContext(17, key, List.of(renamed, ItemStack.EMPTY)),
-                "Changed item components must discard presentation rather than reusing another material identity");
+                "Changed item tags must discard presentation rather than reusing another material identity");
         helper.assertTrue(!snapshot.matchesPresentationContext(17, key, List.of(ItemStack.EMPTY, new ItemStack(Items.DIRT, 3)))
                 && !snapshot.matchesPresentationContext(17, key, List.of(new ItemStack(Items.DIRT, 3), new ItemStack(Items.DIRT)))
                 && !snapshot.matchesPresentationContext(17, key, List.of(new ItemStack(Items.DIRT, 3))),
@@ -84,12 +83,12 @@ public final class RecipeSnapshotGameTests {
                 && !snapshot.matchesContext(17, key, List.of(ItemStack.EMPTY, dirt.copy())),
                 "Ingredient count, empty slots, and complete raw slot layout are part of the response context");
         ItemStack renamed = dirt.copy();
-        renamed.set(DataComponents.CUSTOM_NAME, Component.literal("Different material components"));
-        helper.assertTrue(!snapshot.matchesContext(17, key, List.of(renamed)), "Changed item components invalidate the response");
+        renamed.setHoverName(Component.literal("Different material tags"));
+        helper.assertTrue(!snapshot.matchesContext(17, key, List.of(renamed)), "Changed item tags invalidate the response");
 
         dirt.setCount(1);
         inputs.clear();
-        snapshot.inputs().getFirst().setCount(9);
+        snapshot.inputs().get(0).setCount(9);
         helper.assertTrue(snapshot.matchesContext(17, key, List.of(new ItemStack(Items.DIRT, 3))),
                 "Later inventory, source-list, and accessor mutations must not alter a captured response's input identity");
         helper.succeed();
@@ -118,23 +117,23 @@ public final class RecipeSnapshotGameTests {
     }
 
     @GameTest(template = "empty", templateNamespace = "polymek")
-    public static void snapshotCodecRoundTripsEmptySlotsCountsAndComponents(GameTestHelper helper) {
+    public static void snapshotCodecRoundTripsEmptySlotsCountsAndTags(GameTestHelper helper) {
         RecipeTargetKey key = new RecipeTargetKey(PolymorphicMekanism.rl("qio"), 2);
-        ItemStack namedPaper = new ItemStack(Items.PAPER, 7);
-        namedPaper.set(DataComponents.CUSTOM_NAME, Component.literal("Context component"));
+        ItemStack namedPaper = new ItemStack(Items.PAPER, 257);
+        namedPaper.setHoverName(Component.literal("Context tag"));
         List<ItemStack> inputs = List.of(ItemStack.EMPTY, namedPaper, ItemStack.EMPTY, ItemStack.EMPTY,
                 ItemStack.EMPTY, ItemStack.EMPTY, ItemStack.EMPTY, ItemStack.EMPTY, ItemStack.EMPTY);
         ResourceLocation selected = PolymorphicMekanism.rl("chosen");
         RecipeSnapshot original = new RecipeSnapshot(23, key, inputs,
                 List.of(new RecipeOption(selected, new ItemStack(Items.CARROT, 2))), Optional.of(selected), false);
-        RegistryFriendlyByteBuf buffer = new RegistryFriendlyByteBuf(Unpooled.buffer(), helper.getLevel().registryAccess());
+        FriendlyByteBuf buffer = new FriendlyByteBuf(Unpooled.buffer());
         try {
-            RecipeSnapshotPayload.STREAM_CODEC.encode(buffer, new RecipeSnapshotPayload(original));
-            RecipeSnapshot restored = RecipeSnapshotPayload.STREAM_CODEC.decode(buffer).snapshot();
+            new RecipeSnapshotPayload(original).encode(buffer);
+            RecipeSnapshot restored = RecipeSnapshotPayload.decode(buffer).snapshot();
             helper.assertTrue(!buffer.isReadable() && restored.matchesContext(23, key, inputs),
-                    "The wire codec must preserve all nine raw slots, empty stacks, ingredient counts, and item components");
-            helper.assertTrue(restored.options().size() == 1 && restored.options().getFirst().id().equals(selected)
-                    && ItemStack.matches(restored.options().getFirst().output(), new ItemStack(Items.CARROT, 2))
+                    "The wire codec must preserve all nine raw slots, empty stacks, ingredient counts, and item tags");
+            helper.assertTrue(restored.options().size() == 1 && restored.options().get(0).id().equals(selected)
+                    && ItemStack.matches(restored.options().get(0).output(), new ItemStack(Items.CARROT, 2))
                     && restored.selected().equals(Optional.of(selected)) && !restored.editable(),
                     "The input-aware response must preserve its existing options, selected recipe, and edit lock");
         } finally {
@@ -146,14 +145,14 @@ public final class RecipeSnapshotGameTests {
     @GameTest(template = "empty", templateNamespace = "polymek")
     public static void snapshotCodecRejectsImpossibleInputCounts(GameTestHelper helper) {
         for (int inputCount : new int[]{-1, 11}) {
-            RegistryFriendlyByteBuf buffer = new RegistryFriendlyByteBuf(Unpooled.buffer(), helper.getLevel().registryAccess());
+            FriendlyByteBuf buffer = new FriendlyByteBuf(Unpooled.buffer());
             try {
                 buffer.writeVarInt(17);
                 buffer.writeResourceLocation(RobitIntegration.SMELTING);
                 buffer.writeVarInt(0);
                 buffer.writeVarInt(inputCount);
                 try {
-                    RecipeSnapshotPayload.STREAM_CODEC.decode(buffer);
+                    RecipeSnapshotPayload.decode(buffer);
                     helper.fail("An impossible recipe input count must fail before attempting to read any stacks");
                 } catch (IllegalArgumentException expected) {
                     helper.assertTrue(expected.getMessage().equals("Invalid recipe snapshot input count: " + inputCount),

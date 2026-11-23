@@ -1,11 +1,12 @@
 package com.jerry.polymek.client.recipe;
 
-import com.illusivesoulworks.polymorph.api.client.base.AbstractRecipesWidget;
+import com.illusivesoulworks.polymorph.api.client.widget.AbstractRecipesWidget;
 import com.illusivesoulworks.polymorph.api.client.base.ITickingRecipesWidget;
 import com.illusivesoulworks.polymorph.api.common.base.IRecipePair;
-import com.illusivesoulworks.polymorph.common.util.RecipePair;
+import com.illusivesoulworks.polymorph.common.impl.RecipePair;
 import com.illusivesoulworks.polymorph.platform.Services;
 import com.jerry.polymek.common.PolymekLang;
+import com.jerry.polymek.common.network.RecipeNetwork;
 import com.jerry.polymek.common.network.RecipeQueryPayload;
 import com.jerry.polymek.common.network.RecipeSelectPayload;
 import com.jerry.polymek.common.network.RecipeSnapshot;
@@ -25,8 +26,8 @@ import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.Tooltip;
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.inventory.AbstractContainerMenu;
 import net.minecraft.world.item.ItemStack;
-import net.neoforged.neoforge.network.PacketDistributor;
 import org.jetbrains.annotations.Nullable;
 
 /**
@@ -49,6 +50,13 @@ public abstract class ContextualRecipesWidget extends AbstractRecipesWidget impl
 
     public final boolean isFor(AbstractContainerScreen<?> screen) {
         return containerScreen == screen;
+    }
+
+    /** Routes a successful JEI transfer to the same still-open menu and its active native workbench. */
+    public final void selectTransferredRecipe(AbstractContainerMenu menu, ResourceLocation recipe) {
+        if (menu == containerScreen.getMenu()) {
+            selectRecipe(recipe);
+        }
     }
 
     /**
@@ -93,7 +101,7 @@ public abstract class ContextualRecipesWidget extends AbstractRecipesWidget impl
     private @Nullable RecipeTargetKey refreshContext() {
         RecipeTargetKey key = targetKey();
         List<ItemStack> input = key == null ? List.of() : inputStacks();
-        if (!Objects.equals(key, lastTarget) || !ItemStack.listMatches(lastInput, input)) {
+        if (!Objects.equals(key, lastTarget) || !RecipeSnapshot.inputsMatch(lastInput, input)) {
             lastTarget = key;
             lastInput = input.stream().map(ItemStack::copy).toList();
             if (key != null && acceptedSnapshot != null
@@ -232,7 +240,7 @@ public abstract class ContextualRecipesWidget extends AbstractRecipesWidget impl
         enforcePickerPresentation();
         ticksSinceQuery++;
         if ((dirty && ticksSinceQuery >= 2) || ticksSinceQuery >= 20) {
-            PacketDistributor.sendToServer(new RecipeQueryPayload(containerScreen.getMenu().containerId, key));
+            RecipeNetwork.CHANNEL.sendToServer(new RecipeQueryPayload(containerScreen.getMenu().containerId, key));
             ticksSinceQuery = 0;
             // A throttled or stale response must not defer a changed input until the next periodic poll.
             dirty = true;
@@ -275,7 +283,7 @@ public abstract class ContextualRecipesWidget extends AbstractRecipesWidget impl
         RecipeTargetKey key = targetKey();
         if (key != null) {
             // JEI may choose a recipe before the initial snapshot arrives; the server remains authoritative.
-            PacketDistributor.sendToServer(new RecipeSelectPayload(containerScreen.getMenu().containerId, key, recipe));
+            RecipeNetwork.CHANNEL.sendToServer(new RecipeSelectPayload(containerScreen.getMenu().containerId, key, recipe));
         }
     }
 

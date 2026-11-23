@@ -2,7 +2,8 @@
   "required": true,
   "minVersion": "0.8",
   "package": "com.jerry.polymek.mixin",
-  "compatibilityLevel": "JAVA_21",
+  "compatibilityLevel": "JAVA_17",
+  "refmap": "polymek.refmap.json",
   "mixins": [
     "assemblicator.MixinFormulaicAssemblicator",
     "assemblicator.MixinItemCraftingFormula",
@@ -14,6 +15,7 @@
     "robit.MixinItemRobit"
   ],
   "client": [
+    "client.jei.MixinRecipeTransferUtil",
     "client.qio.MixinGuiCraftingWindow",
     "client.assemblicator.MixinGuiFormulaicAssemblicator",
     "client.robit.MixinGuiRobitSmelting"

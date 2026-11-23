@@ -9,16 +9,23 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.WeakHashMap;
+import mekanism.api.security.ISecurityUtils;
 import mekanism.common.inventory.container.ISecurityContainer;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.inventory.AbstractContainerMenu;
 import net.minecraft.world.item.ItemStack;
-import net.neoforged.neoforge.network.PacketDistributor;
-import net.neoforged.neoforge.network.event.RegisterPayloadHandlersEvent;
+import net.minecraftforge.network.NetworkDirection;
+import net.minecraftforge.network.NetworkRegistry;
+import net.minecraftforge.network.PacketDistributor;
+import net.minecraftforge.network.simple.SimpleChannel;
 import org.jetbrains.annotations.Nullable;
 
 /** Validates access and current inputs in one server task before permitting any native recipe mutation. */
 public final class RecipeNetwork {
+
+    private static final String PROTOCOL = "1";
+    public static final SimpleChannel CHANNEL = NetworkRegistry.newSimpleChannel(PolymorphicMekanism.rl("recipes"),
+            () -> PROTOCOL, PROTOCOL::equals, PROTOCOL::equals);
 
     private static final Map<ServerPlayer, QueryStamp> LAST_QUERY = new WeakHashMap<>();
 
@@ -26,27 +33,23 @@ public final class RecipeNetwork {
     }
 
     /** Registers common codecs and handlers without loading any client-side screen classes. */
-    public static void register(RegisterPayloadHandlersEvent event) {
-        var registrar = event.registrar(PolymorphicMekanism.MOD_ID).versioned("2");
-        registrar.playToServer(RecipeQueryPayload.TYPE, RecipeQueryPayload.STREAM_CODEC, (packet, context) -> context.enqueueWork(() -> {
-            if (context.player() instanceof ServerPlayer player) {
-                query(player, packet);
-            }
-        }));
-        registrar.playToServer(RecipeSelectPayload.TYPE, RecipeSelectPayload.STREAM_CODEC, (packet, context) -> context.enqueueWork(() -> {
-            if (context.player() instanceof ServerPlayer player) {
-                select(player, packet);
-            }
-        }));
-        registrar.playToClient(RecipeSnapshotPayload.TYPE, RecipeSnapshotPayload.STREAM_CODEC,
-                (packet, context) -> context.enqueueWork(() -> RecipeSnapshots.accept(packet.snapshot())));
+    public static void register() {
+        CHANNEL.messageBuilder(RecipeQueryPayload.class, 0, NetworkDirection.PLAY_TO_SERVER)
+                .encoder(RecipeQueryPayload::encode).decoder(RecipeQueryPayload::decode)
+                .consumerMainThread((packet, context) -> query(context.get().getSender(), packet)).add();
+        CHANNEL.messageBuilder(RecipeSelectPayload.class, 1, NetworkDirection.PLAY_TO_SERVER)
+                .encoder(RecipeSelectPayload::encode).decoder(RecipeSelectPayload::decode)
+                .consumerMainThread((packet, context) -> select(context.get().getSender(), packet)).add();
+        CHANNEL.messageBuilder(RecipeSnapshotPayload.class, 2, NetworkDirection.PLAY_TO_CLIENT)
+                .encoder(RecipeSnapshotPayload::encode).decoder(RecipeSnapshotPayload::decode)
+                .consumerMainThread((packet, context) -> RecipeSnapshots.accept(packet.snapshot())).add();
     }
 
     /** Retrieves a target only through the sender's still-open, authorized native menu. */
     public static @Nullable RecipeTarget resolve(ServerPlayer player, int containerId, RecipeTargetKey key) {
         AbstractContainerMenu menu = player.containerMenu;
         if (menu.containerId != containerId || !menu.stillValid(player)
-                || menu instanceof ISecurityContainer secured && !secured.canPlayerAccess(player)) {
+                || menu instanceof ISecurityContainer secured && !ISecurityUtils.INSTANCE.canAccess(player, secured.getSecurityObject())) {
             PolymorphicMekanism.LOGGER.warn("Rejected recipe context {} in menu {} for {}", key, containerId, player.getUUID());
             return null;
         }
@@ -66,7 +69,7 @@ public final class RecipeNetwork {
         QueryStamp stamp = LAST_QUERY.get(player);
         long tick = player.serverLevel().getGameTime();
         if (stamp != null && stamp.containerId == packet.containerId() && stamp.target.equals(packet.target())
-                && ItemStack.listMatches(stamp.inputs, inputs) && tick - stamp.tick < 2) {
+                && RecipeSnapshot.inputsMatch(stamp.inputs, inputs) && tick - stamp.tick < 2) {
             return;
         }
         LAST_QUERY.put(player, new QueryStamp(packet.containerId(), packet.target(), inputs, tick));
@@ -94,7 +97,7 @@ public final class RecipeNetwork {
     private static void sendSnapshot(ServerPlayer player, int containerId, RecipeTargetKey key, RecipeTarget target) {
         RecipeSnapshot snapshot = new RecipeSnapshot(containerId, key, target.polymek$inputStacks(), target.polymek$options(),
                 Optional.ofNullable(target.polymek$selectedRecipe()), target.polymek$canSelect());
-        PacketDistributor.sendToPlayer(player, new RecipeSnapshotPayload(snapshot));
+        CHANNEL.send(PacketDistributor.PLAYER.with(() -> player), new RecipeSnapshotPayload(snapshot));
     }
 
     private record QueryStamp(int containerId, RecipeTargetKey target, List<ItemStack> inputs, long tick) {

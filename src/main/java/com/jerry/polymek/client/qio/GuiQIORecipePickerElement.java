@@ -9,7 +9,7 @@ import org.jetbrains.annotations.Nullable;
 public final class GuiQIORecipePickerElement extends GuiElement {
 
     /** Aligns the button with the output slot while leaving the window's top eighteen-pixel drag area clear. */
-    public static final int BUTTON_X = 101;
+    public static final int BUTTON_X = 93;
     public static final int BUTTON_Y = 19;
     private final GuiCraftingWindow owner;
 
@@ -41,9 +41,9 @@ public final class GuiQIORecipePickerElement extends GuiElement {
     }
 
     @Override
-    public boolean mouseClicked(double mouseX, double mouseY, int button) {
+    public @Nullable GuiElement mouseClickedNested(double mouseX, double mouseY, int button) {
         QIORecipesWidget view = view();
-        return view != null && view.mouseClickedInWindow(owner, relativeX, relativeY, mouseX, mouseY, button);
+        return view != null && view.mouseClickedInWindow(owner, relativeX, relativeY, mouseX, mouseY, button) ? this : null;
     }
 
     /** Ends this window's transient interaction without retaining the coordinator across screen transfers. */

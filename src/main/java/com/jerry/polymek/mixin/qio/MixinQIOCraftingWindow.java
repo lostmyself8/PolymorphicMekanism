@@ -5,21 +5,20 @@ import com.jerry.polymek.common.recipe.RecipeOption;
 import com.jerry.polymek.common.recipe.RecipeOptions;
 import com.jerry.polymek.compat.qio.QIOCraftingTarget;
 import com.jerry.polymek.compat.qio.QIOSelectionStorage;
-import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
-import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 
 import java.util.List;
 import java.util.stream.IntStream;
 
-import mekanism.api.inventory.IInventorySlot;
 import mekanism.common.content.qio.IQIOCraftingWindowHolder;
 import mekanism.common.content.qio.QIOCraftingWindow;
+import mekanism.common.inventory.slot.CraftingWindowOutputInventorySlot;
+import mekanism.common.util.MekanismUtils;
+import net.minecraft.core.RegistryAccess;
 import net.minecraft.resources.ResourceLocation;
-import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.inventory.CraftingContainer;
 import net.minecraft.world.item.ItemStack;
-import net.minecraft.world.item.crafting.CraftingInput;
 import net.minecraft.world.item.crafting.CraftingRecipe;
-import net.minecraft.world.item.crafting.RecipeHolder;
+import net.minecraft.world.item.crafting.Recipe;
 import net.minecraft.world.item.crafting.RecipeType;
 import net.minecraft.world.level.Level;
 import org.jetbrains.annotations.Nullable;
@@ -46,10 +45,10 @@ public abstract class MixinQIOCraftingWindow implements QIOCraftingTarget {
     private byte windowIndex;
     @Shadow
     @Final
-    private IInventorySlot outputSlot;
+    private CraftingWindowOutputInventorySlot outputSlot;
     @Shadow
     @Nullable
-    private RecipeHolder<CraftingRecipe> lastRecipe;
+    private CraftingRecipe lastRecipe;
     @Shadow
     private boolean isCrafting;
     @Unique
@@ -59,11 +58,18 @@ public abstract class MixinQIOCraftingWindow implements QIOCraftingTarget {
     private boolean polymek$invalidReported;
     @Unique
     private boolean polymek$selectionValidated;
-    @Unique
-    private boolean polymek$craftingCycle;
+    @Invoker("assembleRecipe")
+    protected abstract ItemStack polymek$assemble(CraftingRecipe recipe, RegistryAccess registries);
 
-    @Invoker("asCraftingInput")
-    public abstract CraftingInput.Positioned polymek$craftingInput();
+    @Unique
+    private CraftingContainer polymek$craftingInput() {
+        CraftingContainer input = MekanismUtils.getDummyCraftingInv();
+        QIOCraftingWindow window = (QIOCraftingWindow) (Object) this;
+        for (int slot = 0; slot < input.getContainerSize(); slot++) {
+            input.setItem(slot, window.getInputSlot(slot).getStack().copy());
+        }
+        return input;
+    }
 
     @Shadow
     public abstract void invalidateRecipe();
@@ -76,8 +82,8 @@ public abstract class MixinQIOCraftingWindow implements QIOCraftingTarget {
 
     @Override
     public List<RecipeOption> polymek$options() {
-        Level level = holder.getLevel();
-        return level == null ? List.of() : RecipeOptions.matching(level, RecipeType.CRAFTING, polymek$craftingInput().input());
+        Level level = holder.getHolderWorld();
+        return level == null ? List.of() : RecipeOptions.matching(level, RecipeType.CRAFTING, polymek$craftingInput());
     }
 
     @Override
@@ -87,7 +93,7 @@ public abstract class MixinQIOCraftingWindow implements QIOCraftingTarget {
 
     @Override
     public boolean polymek$canSelect() {
-        return !isCrafting && holder.getLevel() != null;
+        return !isCrafting && holder.getHolderWorld() != null;
     }
 
     @Override
@@ -108,51 +114,41 @@ public abstract class MixinQIOCraftingWindow implements QIOCraftingTarget {
         lastRecipe = null;
     }
 
-    @Inject(method = "craftingStarted", at = @At("HEAD"))
-    private void polymek$beginCrafting(Player player, CallbackInfo callback) {
-        polymek$craftingCycle = true;
-    }
-
-    @Inject(method = "craftingFinished", at = @At("TAIL"))
-    private void polymek$endCrafting(Level world, CallbackInfo callback) {
-        polymek$craftingCycle = false;
-    }
-
     @Inject(method = "onContentsChanged", at = @At("HEAD"))
     private void polymek$releaseChoiceForEditedMaterials(CallbackInfo callback) {
-        if (polymek$selectedRecipe == null || !polymek$selectionValidated || isCrafting || polymek$craftingCycle) {
+        if (polymek$selectedRecipe == null || !polymek$selectionValidated || isCrafting) {
             return;
         }
-        Level level = holder.getLevel();
+        Level level = holder.getHolderWorld();
         if (level == null || level.isClientSide()) {
             return;
         }
-        CraftingInput input = polymek$craftingInput().input();
-        RecipeHolder<?> resolved = level.getRecipeManager().byKey(polymek$selectedRecipe).orElse(null);
+        CraftingContainer input = polymek$craftingInput();
+        Recipe<?> resolved = level.getRecipeManager().byKey(polymek$selectedRecipe).orElse(null);
         // A missing/reloaded recipe remains visibly locked; only an actual material edit releases a known recipe.
-        if (!input.isEmpty() && resolved != null && resolved.value() instanceof CraftingRecipe recipe && !recipe.matches(input, level)) {
+        if (!input.isEmpty() && resolved instanceof CraftingRecipe recipe && !recipe.matches(input, level)) {
             polymek$restoreRecipe(null);
             ((QIOSelectionStorage) holder).polymek$storeRecipe(windowIndex, null);
         }
     }
 
-    @WrapMethod(method = "updateOutputSlot")
-    private void polymek$resolveSelectedRecipe(Level world, Operation<Void> original) {
+    @Inject(method = "updateOutputSlot", at = @At("HEAD"), cancellable = true)
+    private void polymek$resolveSelectedRecipe(Level world, CallbackInfo callback) {
         ResourceLocation selected = polymek$selectedRecipe;
         if (selected == null) {
-            original.call(world);
             return;
         }
-        CraftingInput input = polymek$craftingInput().input();
+        callback.cancel();
+        CraftingContainer input = polymek$craftingInput();
         if (input.isEmpty()) {
             lastRecipe = null;
             outputSlot.setEmpty();
             return;
         }
-        RecipeHolder<?> resolved = world.getRecipeManager().byKey(selected).orElse(null);
-        if (resolved != null && resolved.value() instanceof CraftingRecipe recipe && recipe.matches(input, world)) {
-            lastRecipe = new RecipeHolder<>(resolved.id(), recipe);
-            outputSlot.setStack(recipe.assemble(input, world.registryAccess()));
+        Recipe<?> resolved = world.getRecipeManager().byKey(selected).orElse(null);
+        if (resolved instanceof CraftingRecipe recipe && recipe.matches(input, world)) {
+            lastRecipe = recipe;
+            outputSlot.setStack(polymek$assemble(recipe, world.registryAccess()));
             polymek$invalidReported = false;
             polymek$selectionValidated = true;
         } else {

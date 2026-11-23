@@ -10,7 +10,7 @@ public interface RecipeTarget {
 
     /**
      * Captures the raw inputs used to bind a response to the client's current inventory view, including counts,
-     * components, and empty slots. Slot order must match the corresponding client's inputStacks contract: the Robit
+     * NBT, and empty slots. Slot order must match the corresponding client's inputStacks contract: the Robit
      * furnace has one input, QIO has nine row-major inputs, and the assemblicator has its formula followed by nine
      * row-major crafting inputs. Returned stacks are copies so later native inventory changes cannot alter the capture.
      */

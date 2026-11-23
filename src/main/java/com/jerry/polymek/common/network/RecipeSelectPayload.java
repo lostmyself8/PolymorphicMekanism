@@ -1,28 +1,19 @@
 package com.jerry.polymek.common.network;
 
-import com.jerry.polymek.PolymorphicMekanism;
 import com.jerry.polymek.common.recipe.RecipeTargetKey;
-import mekanism.api.annotations.NothingNullByDefault;
-import net.minecraft.network.RegistryFriendlyByteBuf;
-import net.minecraft.network.codec.StreamCodec;
-import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
+import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.resources.ResourceLocation;
 
-/** Carries only a choice and its menu context; matching inputs are always resolved on the server. */
-@NothingNullByDefault
-public record RecipeSelectPayload(int containerId, RecipeTargetKey target, ResourceLocation recipe) implements CustomPacketPayload {
+/** Carries the selected id for validation against the open menu and current inputs. */
+public record RecipeSelectPayload(int containerId, RecipeTargetKey target, ResourceLocation recipe) {
 
-    public static final Type<RecipeSelectPayload> TYPE = new Type<>(PolymorphicMekanism.rl("recipe_select"));
-    public static final StreamCodec<RegistryFriendlyByteBuf, RecipeSelectPayload> STREAM_CODEC = StreamCodec.of(
-            (buffer, value) -> {
-                buffer.writeVarInt(value.containerId);
-                buffer.writeResourceLocation(value.target.kind());
-                buffer.writeVarInt(value.target.index());
-                buffer.writeResourceLocation(value.recipe);
-            }, buffer -> new RecipeSelectPayload(buffer.readVarInt(), new RecipeTargetKey(buffer.readResourceLocation(), buffer.readVarInt()), buffer.readResourceLocation()));
+    public void encode(FriendlyByteBuf buffer) {
+        buffer.writeVarInt(containerId);
+        target.encode(buffer);
+        buffer.writeResourceLocation(recipe);
+    }
 
-    @Override
-    public Type<? extends CustomPacketPayload> type() {
-        return TYPE;
+    public static RecipeSelectPayload decode(FriendlyByteBuf buffer) {
+        return new RecipeSelectPayload(buffer.readVarInt(), RecipeTargetKey.decode(buffer), buffer.readResourceLocation());
     }
 }

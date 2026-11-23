@@ -12,8 +12,8 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
-import net.neoforged.neoforge.gametest.GameTestHolder;
-import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
+import net.minecraftforge.gametest.GameTestHolder;
+import net.minecraftforge.gametest.PrefixGameTestTemplate;
 
 /** Verifies the same two development recipes offered for manual testing through real native machine crafts. */
 @GameTestHolder("polymek")
@@ -22,16 +22,16 @@ public final class DevelopmentConflictGameTests {
     @GameTest(template = "empty", templateNamespace = "polymek")
     public static void dirtConflictSwitchesActualOutputAndConsumesIngredients(GameTestHelper helper) {
         BlockPos position = new BlockPos(1, 1, 1);
-        helper.setBlock(position, MekanismBlocks.FORMULAIC_ASSEMBLICATOR.value());
-        TileEntityFormulaicAssemblicator tile = helper.getBlockEntity(position);
+        helper.setBlock(position, MekanismBlocks.FORMULAIC_ASSEMBLICATOR.getBlock());
+        TileEntityFormulaicAssemblicator tile = (TileEntityFormulaicAssemblicator) helper.getBlockEntity(position);
         IInventorySlot input = tile.getInventorySlots(null).stream().filter(slot -> {
             var nativeSlot = slot.createContainerSlot();
             return nativeSlot != null && nativeSlot.x == 26 && nativeSlot.y == 17;
         }).findFirst().orElseThrow(() -> new IllegalStateException("Missing native crafting input slot"));
         input.setStack(new ItemStack(Items.DIRT, 2));
         RecipeTarget target = (RecipeTarget) tile;
-        ResourceLocation diamond = ResourceLocation.fromNamespaceAndPath("polymek", "dev_conflict_diamond");
-        ResourceLocation emerald = ResourceLocation.fromNamespaceAndPath("polymek", "dev_conflict_emerald");
+        ResourceLocation diamond = new ResourceLocation("polymek", "dev_conflict_diamond");
+        ResourceLocation emerald = new ResourceLocation("polymek", "dev_conflict_emerald");
         var options = target.polymek$options();
         helper.assertTrue(options.size() == 2 && options.stream().anyMatch(option -> option.id().equals(diamond))
                 && options.stream().anyMatch(option -> option.id().equals(emerald)), "Both development recipes match the same dirt input");
@@ -49,7 +49,7 @@ public final class DevelopmentConflictGameTests {
     }
 
     private static int outputCount(TileEntityFormulaicAssemblicator tile, Item item) {
-        return tile.getInventorySlots(null).stream().filter(OutputInventorySlot.class::isInstance).map(IInventorySlot::getStack)
+        return tile.getInventorySlots(null).stream().filter(slot -> slot instanceof OutputInventorySlot).map(IInventorySlot::getStack)
                 .filter(stack -> stack.is(item)).mapToInt(ItemStack::getCount).sum();
     }
 }

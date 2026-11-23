@@ -38,8 +38,8 @@ public final class GuiRobitRecipePickerElement extends GuiElement {
     }
 
     @Override
-    public boolean mouseClicked(double mouseX, double mouseY, int button) {
+    public @Nullable GuiElement mouseClickedNested(double mouseX, double mouseY, int button) {
         RobitRecipesWidget widget = widget();
-        return widget != null && widget.clickNativeButton(mouseX, mouseY, button);
+        return widget != null && widget.clickNativeButton(mouseX, mouseY, button) ? this : null;
     }
 }

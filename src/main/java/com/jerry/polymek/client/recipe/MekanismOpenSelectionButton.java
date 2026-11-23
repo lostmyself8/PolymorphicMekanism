@@ -1,7 +1,6 @@
 package com.jerry.polymek.client.recipe;
 
-import com.illusivesoulworks.polymorph.api.client.base.AbstractRecipesWidget;
-import com.illusivesoulworks.polymorph.api.client.widgets.children.OpenSelectionButton;
+import com.illusivesoulworks.polymorph.api.client.widget.OpenSelectionButton;
 import com.illusivesoulworks.polymorph.platform.Services;
 import com.jerry.polymek.PolymorphicMekanism;
 import com.mojang.blaze3d.systems.RenderSystem;
@@ -25,7 +24,7 @@ public final class MekanismOpenSelectionButton extends OpenSelectionButton {
     private int relativeY;
 
     public MekanismOpenSelectionButton(AbstractContainerScreen<?> screen, int x, int y, OnPress onPress) {
-        super(screen, x, y, AbstractRecipesWidget.SELECTOR, onPress);
+        super(screen, x, y, onPress);
         containerScreen = screen;
         setOffsets(x, y);
     }

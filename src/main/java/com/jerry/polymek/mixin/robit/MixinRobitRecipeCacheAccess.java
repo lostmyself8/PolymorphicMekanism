@@ -17,15 +17,4 @@ public interface MixinRobitRecipeCacheAccess {
     @Accessor("cachedRecipe")
     void polymek$setCachedRecipe(CachedRecipe<?> recipe);
 
-    /**
-     * Allows lookup to resume after an earlier selected recipe stopped matching.
-     */
-    @Accessor("hasNoRecipe")
-    void polymek$setHasNoRecipe(boolean hasNoRecipe);
-
-    /**
-     * Makes the new processing cache reevaluate its ordinary Mekanism errors.
-     */
-    @Accessor("shouldUnpause")
-    void polymek$setShouldUnpause(boolean shouldUnpause);
 }

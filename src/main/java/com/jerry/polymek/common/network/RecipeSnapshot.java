@@ -22,14 +22,27 @@ public record RecipeSnapshot(int containerId, RecipeTargetKey target, List<ItemS
         return inputs.stream().map(ItemStack::copy).toList();
     }
 
-    /** Rejects responses for another menu, target, slot layout, material, component state, or ingredient count. */
+    /** Rejects responses for another menu, target, slot layout, material, NBT, or ingredient count. */
     public boolean matchesContext(int containerId, RecipeTargetKey target, List<ItemStack> inputs) {
-        return this.containerId == containerId && this.target.equals(target) && ItemStack.listMatches(this.inputs, inputs);
+        return this.containerId == containerId && this.target.equals(target) && inputsMatch(this.inputs, inputs);
+    }
+
+    /** Compares all raw slots, including counts, tags and Forge capabilities. */
+    public static boolean inputsMatch(List<ItemStack> first, List<ItemStack> second) {
+        if (first.size() != second.size()) {
+            return false;
+        }
+        for (int slot = 0; slot < first.size(); slot++) {
+            if (!ItemStack.matches(first.get(slot), second.get(slot))) {
+                return false;
+            }
+        }
+        return true;
     }
 
     /**
      * Keeps the last confirmed presentation during a count-only refresh, without treating its options as current
-     * authority. Empty slots, material components, slot order, menu, and target must still match. New replies must
+     * authority. Empty slots, material tags, slot order, menu, and target must still match. New replies must
      * use {@link #matchesContext(int, RecipeTargetKey, List)} so count-sensitive recipes refresh against exact inputs.
      */
     public boolean matchesPresentationContext(int containerId, RecipeTargetKey target, List<ItemStack> inputs) {
@@ -40,7 +53,7 @@ public record RecipeSnapshot(int containerId, RecipeTargetKey target, List<ItemS
             ItemStack previous = this.inputs.get(slot);
             ItemStack current = inputs.get(slot);
             if (previous.isEmpty() != current.isEmpty()
-                    || !previous.isEmpty() && !ItemStack.isSameItemSameComponents(previous, current)) {
+                    || !previous.isEmpty() && !ItemStack.isSameItemSameTags(previous, current)) {
                 return false;
             }
         }

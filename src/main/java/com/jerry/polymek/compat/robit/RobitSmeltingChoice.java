@@ -1,25 +1,17 @@
 package com.jerry.polymek.compat.robit;
 
-import com.mojang.serialization.Codec;
-import com.mojang.serialization.codecs.RecordCodecBuilder;
+import com.jerry.polymek.PolymorphicMekanism;
 import java.util.Objects;
-import net.minecraft.network.RegistryFriendlyByteBuf;
-import net.minecraft.network.codec.StreamCodec;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.Tag;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.ItemStack;
+import org.jetbrains.annotations.Nullable;
 
-/** Persists the exact Robit smelting recipe together with the material it was selected for. */
+/** Stores the Robit's chosen recipe and one fully tagged copy of the material it belongs to. */
 public record RobitSmeltingChoice(ResourceLocation recipe, ItemStack input) {
 
-    public static final Codec<RobitSmeltingChoice> CODEC = RecordCodecBuilder.create(instance -> instance.group(
-          ResourceLocation.CODEC.fieldOf("recipe").forGetter(RobitSmeltingChoice::recipe),
-          ItemStack.SINGLE_ITEM_CODEC.fieldOf("input").forGetter(RobitSmeltingChoice::input)
-    ).apply(instance, RobitSmeltingChoice::new));
-
-    public static final StreamCodec<RegistryFriendlyByteBuf, RobitSmeltingChoice> STREAM_CODEC = StreamCodec.composite(
-          ResourceLocation.STREAM_CODEC, RobitSmeltingChoice::recipe,
-          ItemStack.STREAM_CODEC, RobitSmeltingChoice::input,
-          RobitSmeltingChoice::new);
+    private static final String KEY = "polymek_smelting_choice";
 
     public RobitSmeltingChoice {
         Objects.requireNonNull(recipe, "A Robit smelting choice requires a recipe ID");
@@ -29,24 +21,47 @@ public record RobitSmeltingChoice(ResourceLocation recipe, ItemStack input) {
         input = input.copyWithCount(1);
     }
 
+    public void write(CompoundTag parent) {
+        CompoundTag choice = new CompoundTag();
+        choice.putString("recipe", recipe.toString());
+        choice.put("input", input.save(new CompoundTag()));
+        parent.put(KEY, choice);
+    }
+
+    public static @Nullable RobitSmeltingChoice read(@Nullable CompoundTag parent) {
+        if (parent == null || !parent.contains(KEY)) {
+            return null;
+        }
+        if (parent.contains(KEY, Tag.TAG_COMPOUND)) {
+            CompoundTag choice = parent.getCompound(KEY);
+            String id = choice.getString("recipe");
+            ResourceLocation recipe = ResourceLocation.tryParse(id);
+            ItemStack input = ItemStack.of(choice.getCompound("input"));
+            if (!id.isBlank() && recipe != null && !input.isEmpty()) {
+                return new RobitSmeltingChoice(recipe, input);
+            }
+        }
+        PolymorphicMekanism.LOGGER.warn("Ignoring unreadable Robit smelting selection in saved NBT: {}", parent.get(KEY));
+        return null;
+    }
+
     @Override
     public ItemStack input() {
         return input.copy();
     }
 
-    /** Counts may change during processing; changing the material starts a different selection context. */
+    /** Counts change as the furnace runs. Item identity, tags and compatible capabilities identify the material. */
     public boolean matchesMaterial(ItemStack stack) {
-        return ItemStack.isSameItemSameComponents(input, stack);
+        return ItemStack.isSameItemSameTags(input, stack);
     }
 
     @Override
     public boolean equals(Object other) {
-        return other instanceof RobitSmeltingChoice choice && recipe.equals(choice.recipe)
-              && ItemStack.isSameItemSameComponents(input, choice.input);
+        return other instanceof RobitSmeltingChoice choice && recipe.equals(choice.recipe) && matchesMaterial(choice.input);
     }
 
     @Override
     public int hashCode() {
-        return 31 * recipe.hashCode() + ItemStack.hashItemAndComponents(input);
+        return Objects.hash(recipe, input.getItem(), input.getTag());
     }
 }

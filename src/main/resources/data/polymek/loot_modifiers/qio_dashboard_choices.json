@@ -1,0 +1,9 @@
+{
+  "type": "polymek:qio_dashboard_choices",
+  "conditions": [
+    {
+      "condition": "forge:loot_table_id",
+      "loot_table_id": "mekanism:blocks/qio_dashboard"
+    }
+  ]
+}

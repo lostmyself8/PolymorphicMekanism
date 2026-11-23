@@ -5,12 +5,9 @@ import com.jerry.polymek.common.recipe.RecipeTargetKey;
 import com.jerry.polymek.compat.robit.RobitIntegration;
 import net.minecraft.client.gui.GuiGraphics;
 import java.util.List;
-import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
-import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.inventory.Slot;
 import net.minecraft.world.item.ItemStack;
-import net.minecraft.world.item.crafting.RecipeType;
 
 /** Reuses Polymorph's selector for the Robit's furnace recipe context. */
 public final class RobitRecipesWidget extends ContextualRecipesWidget {
@@ -71,16 +68,4 @@ public final class RobitRecipesWidget extends ContextualRecipesWidget {
         return BUTTON_Y;
     }
 
-    @Override
-    public void selectRecipe(ResourceLocation recipe) {
-        if (Minecraft.getInstance().level != null) {
-            boolean vanillaSmelting = Minecraft.getInstance().level.getRecipeManager().byKey(recipe)
-                  .map(holder -> holder.value().getType() == RecipeType.SMELTING).orElse(false);
-            if (vanillaSmelting) {
-                // Mekanism imports vanilla furnace recipes under this exact generated ID.
-                recipe = recipe.withPrefix("/mekanism_generated/");
-            }
-        }
-        super.selectRecipe(recipe);
-    }
 }

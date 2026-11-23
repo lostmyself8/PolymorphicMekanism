@@ -2,6 +2,7 @@ package com.jerry.polymek.mixin.client.qio;
 
 import com.jerry.polymek.client.qio.GuiQIORecipePickerElement;
 import mekanism.client.gui.IGuiWrapper;
+import mekanism.client.gui.element.GuiElement;
 import mekanism.client.gui.element.window.GuiCraftingWindow;
 import mekanism.client.gui.element.window.GuiWindow;
 import mekanism.common.inventory.container.QIOItemViewerContainer;
@@ -27,21 +28,17 @@ public abstract class MixinGuiCraftingWindow extends GuiWindow {
 
     @Inject(method = "<init>", at = @At("TAIL"))
     private void polymek$attachPicker(IGuiWrapper gui, int x, int y, QIOItemViewerContainer container,
-                                      SelectedWindowData windowData, CallbackInfo callback) {
+                                      byte index, CallbackInfo callback) {
         polymek$picker = addChild(new GuiQIORecipePickerElement((GuiCraftingWindow) (Object) this));
     }
 
     @Override
-    public boolean mouseClicked(double mouseX, double mouseY, int button) {
+    public GuiElement mouseClickedNested(double mouseX, double mouseY, int button) {
         if (polymek$picker.isMouseOver(mouseX, mouseY)) {
             // An expanded choice may be above the window body; do not let GuiWindow turn this click into title dragging.
-            boolean handled = polymek$picker.mouseClicked(mouseX, mouseY, button);
-            if (handled) {
-                setFocused(polymek$picker);
-            }
-            return handled;
+            return polymek$picker.mouseClickedNested(mouseX, mouseY, button);
         }
-        return super.mouseClicked(mouseX, mouseY, button);
+        return super.mouseClickedNested(mouseX, mouseY, button);
     }
 
     @Override

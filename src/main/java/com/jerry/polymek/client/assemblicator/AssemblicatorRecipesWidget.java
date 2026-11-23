@@ -53,7 +53,7 @@ public final class AssemblicatorRecipesWidget extends ContextualRecipesWidget {
     @Override
     protected List<ItemStack> inputStacks() {
         List<ItemStack> input = new ArrayList<>();
-        // Includes the formula component and native crafting inputs, so encoding and clearing are observable.
+        // Includes the formula NBT and native crafting inputs, so encoding and clearing are observable.
         for (Slot slot : menu.slots) {
             if (slot.x == 6 && slot.y == 26 || slot.x >= 26 && slot.x <= 62 && slot.y >= 17 && slot.y <= 53) {
                 input.add(slot.getItem());
@@ -65,7 +65,7 @@ public final class AssemblicatorRecipesWidget extends ContextualRecipesWidget {
     @Override
     public Slot getOutputSlot() {
         // Formulaic assemblicators have six storage outputs and no vanilla ResultSlot.
-        return menu.slots.getFirst();
+        return menu.slots.get(0);
     }
 
     @Override

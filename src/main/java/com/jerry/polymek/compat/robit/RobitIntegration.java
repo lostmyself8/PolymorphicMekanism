@@ -2,7 +2,7 @@ package com.jerry.polymek.compat.robit;
 
 import com.jerry.polymek.PolymorphicMekanism;
 import com.jerry.polymek.common.recipe.RecipeTargets;
-import mekanism.api.security.IEntitySecurityUtils;
+import mekanism.api.security.ISecurityUtils;
 import mekanism.common.entity.EntityRobit;
 import mekanism.common.inventory.container.entity.robit.RobitContainer;
 import mekanism.common.registries.MekanismContainerTypes;
@@ -32,6 +32,6 @@ public final class RobitIntegration {
     private static boolean canAccess(ServerPlayer player, EntityRobit robit) {
         return robit.isAlive() && player.level() == robit.level()
               && robit.distanceToSqr(player) <= 64
-              && IEntitySecurityUtils.INSTANCE.canAccess(player, robit);
+              && ISecurityUtils.INSTANCE.canAccess(player, robit);
     }
 }

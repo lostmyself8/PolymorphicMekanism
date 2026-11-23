@@ -2,12 +2,8 @@ package com.jerry.polymek.mixin.robit;
 
 import com.jerry.polymek.PolymorphicMekanism;
 import com.jerry.polymek.common.recipe.RecipeOption;
-import com.jerry.polymek.common.registries.PolymekDataComponents;
 import com.jerry.polymek.compat.robit.RobitSmeltingTarget;
 import com.jerry.polymek.compat.robit.RobitSmeltingChoice;
-import com.llamalad7.mixinextras.injector.ModifyReturnValue;
-import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
-import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 
 import java.util.List;
 
@@ -17,10 +13,8 @@ import mekanism.common.inventory.slot.InputInventorySlot;
 import mekanism.common.recipe.MekanismRecipeType;
 import mekanism.common.recipe.lookup.monitor.RecipeCacheLookupMonitor;
 import net.minecraft.nbt.CompoundTag;
-import net.minecraft.nbt.NbtOps;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.ItemStack;
-import net.minecraft.world.item.crafting.RecipeHolder;
 import org.jetbrains.annotations.Nullable;
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
@@ -29,23 +23,21 @@ import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 /**
  * Keeps furnace selection on its owning entity while retaining Mekanism's complete processing path.
  */
-@Mixin(value = EntityRobit.class, remap = false)
+@Mixin(EntityRobit.class)
 public abstract class MixinEntityRobit implements RobitSmeltingTarget {
 
-    @Unique
-    private static final String polymek$SMELTING_CHOICE_TAG = "polymek_smelting_choice";
-
-    @Shadow
+    @Shadow(remap = false)
     @Final
     private InputInventorySlot smeltingInputSlot;
-    @Shadow
+    @Shadow(remap = false)
     @Final
     private RecipeCacheLookupMonitor<ItemStackToItemStackRecipe> recipeCacheLookupMonitor;
-    @Shadow
+    @Shadow(remap = false)
     private int progress;
 
     @Unique
@@ -79,7 +71,7 @@ public abstract class MixinEntityRobit implements RobitSmeltingTarget {
         polymek$normalizeMaterialContext();
         ItemStack input = smeltingInputSlot.getStack();
         return polymek$matchingRecipes().stream()
-                .map(holder -> new RecipeOption(holder.id(), holder.value().getOutput(input)))
+                .map(recipe -> new RecipeOption(recipe.getId(), recipe.getOutput(input)))
                 .filter(option -> !option.output().isEmpty())
                 .toList();
     }
@@ -95,10 +87,7 @@ public abstract class MixinEntityRobit implements RobitSmeltingTarget {
         }
         EntityRobit robit = (EntityRobit) (Object) this;
         ItemStackToItemStackRecipe active = robit.getRecipe(0);
-        return polymek$matchingRecipes().stream()
-                .filter(holder -> holder.value() == active)
-                .map(RecipeHolder::id)
-                .findFirst().orElse(null);
+        return active == null ? null : active.getId();
     }
 
     @Override
@@ -108,12 +97,12 @@ public abstract class MixinEntityRobit implements RobitSmeltingTarget {
 
     @Override
     public void polymek$selectRecipe(ResourceLocation id) {
-        if (polymek$matchingRecipes().stream().noneMatch(holder -> holder.id().equals(id))) {
+        if (polymek$matchingRecipes().stream().noneMatch(recipe -> recipe.getId().equals(id))) {
             throw new IllegalArgumentException("Recipe does not match the Robit furnace: " + id);
         }
         ItemStack input = smeltingInputSlot.getStack();
         boolean materialChanged = polymek$choice == null
-                ? !ItemStack.isSameItemSameComponents(polymek$lastProcessingMaterial, input)
+                ? !ItemStack.isSameItemSameTags(polymek$lastProcessingMaterial, input)
                 : !polymek$choice.matchesMaterial(input);
         if (polymek$choice == null || !polymek$choice.recipe().equals(id)
                 || materialChanged) {
@@ -128,14 +117,14 @@ public abstract class MixinEntityRobit implements RobitSmeltingTarget {
     }
 
     @Unique
-    private List<RecipeHolder<ItemStackToItemStackRecipe>> polymek$matchingRecipes() {
+    private List<ItemStackToItemStackRecipe> polymek$matchingRecipes() {
         EntityRobit robit = (EntityRobit) (Object) this;
         ItemStack input = smeltingInputSlot.getStack();
         if (input.isEmpty()) {
             return List.of();
         }
         return MekanismRecipeType.SMELTING.getRecipes(robit.level()).stream()
-                .filter(holder -> !holder.value().isIncomplete() && holder.value().test(input))
+                .filter(recipe -> recipe.test(input))
                 .toList();
     }
 
@@ -149,11 +138,10 @@ public abstract class MixinEntityRobit implements RobitSmeltingTarget {
     private void polymek$invalidateProcessing() {
         MixinRobitRecipeCacheAccess cache = (MixinRobitRecipeCacheAccess) recipeCacheLookupMonitor;
         cache.polymek$setCachedRecipe(null);
-        cache.polymek$setHasNoRecipe(false);
-        cache.polymek$setShouldUnpause(true);
+        recipeCacheLookupMonitor.onChange();
     }
 
-    @Inject(method = "tick", at = @At("HEAD"))
+    @Inject(method = "baseTick", at = @At("HEAD"))
     private void polymek$updateMaterialContext(CallbackInfo callback) {
         EntityRobit robit = (EntityRobit) (Object) this;
         if (!robit.level().isClientSide) {
@@ -173,16 +161,15 @@ public abstract class MixinEntityRobit implements RobitSmeltingTarget {
         }
     }
 
-    @WrapMethod(method = "getRecipe(I)Lmekanism/api/recipes/ItemStackToItemStackRecipe;")
-    private ItemStackToItemStackRecipe polymek$useSelectedSmeltingRecipe(
-            int cacheIndex, Operation<ItemStackToItemStackRecipe> original) {
+    @Inject(method = "getRecipe(I)Lmekanism/api/recipes/ItemStackToItemStackRecipe;", at = @At("HEAD"), cancellable = true, remap = false)
+    private void polymek$useSelectedSmeltingRecipe(int cacheIndex, CallbackInfoReturnable<ItemStackToItemStackRecipe> callback) {
         polymek$normalizeMaterialContext();
         if (polymek$choice == null) {
-            return original.call(cacheIndex);
+            return;
         }
         ItemStackToItemStackRecipe recipe = polymek$matchingRecipes().stream()
-                .filter(holder -> holder.id().equals(polymek$choice.recipe()))
-                .map(RecipeHolder::value).findFirst().orElse(null);
+                .filter(candidate -> candidate.getId().equals(polymek$choice.recipe()))
+                .findFirst().orElse(null);
         if (recipe != null) {
             polymek$reportedInvalidRecipe = null;
         }
@@ -192,37 +179,28 @@ public abstract class MixinEntityRobit implements RobitSmeltingTarget {
             PolymorphicMekanism.LOGGER.warn("Robit {} stopped: selected smelting recipe {} no longer matches its material",
                     ((EntityRobit) (Object) this).getUUID(), polymek$choice.recipe());
         }
-        return recipe;
+        callback.setReturnValue(recipe);
     }
 
     @Inject(method = "addAdditionalSaveData", at = @At("TAIL"))
     private void polymek$saveSmeltingChoice(CompoundTag tag, CallbackInfo callback) {
         if (polymek$choice != null) {
-            EntityRobit robit = (EntityRobit) (Object) this;
-            RobitSmeltingChoice.CODEC.encodeStart(robit.registryAccess().createSerializationContext(NbtOps.INSTANCE), polymek$choice)
-                    .resultOrPartial(error -> PolymorphicMekanism.LOGGER.error("Cannot save Robit smelting choice: {}", error))
-                    .ifPresent(value -> tag.put(polymek$SMELTING_CHOICE_TAG, value));
+            polymek$choice.write(tag);
         }
     }
 
     @Inject(method = "readAdditionalSaveData", at = @At("TAIL"))
     private void polymek$loadSmeltingChoice(CompoundTag tag, CallbackInfo callback) {
-        polymek$choice = null;
+        polymek$choice = RobitSmeltingChoice.read(tag);
         polymek$reportedInvalidRecipe = null;
         polymek$lastProcessingMaterial = smeltingInputSlot.getStack().copyWithCount(1);
-        if (tag.contains(polymek$SMELTING_CHOICE_TAG)) {
-            EntityRobit robit = (EntityRobit) (Object) this;
-            RobitSmeltingChoice.CODEC.parse(robit.registryAccess().createSerializationContext(NbtOps.INSTANCE), tag.get(polymek$SMELTING_CHOICE_TAG))
-                    .resultOrPartial(error -> PolymorphicMekanism.LOGGER.error("Cannot load Robit smelting choice: {}", error))
-                    .ifPresent(choice -> polymek$choice = choice);
-        }
+        polymek$invalidateProcessing();
     }
 
-    @ModifyReturnValue(method = "getItemVariant", at = @At("RETURN"))
-    private ItemStack polymek$savePickedSmeltingChoice(ItemStack stack) {
+    @Inject(method = "getItemVariant", at = @At("RETURN"), remap = false)
+    private void polymek$savePickedSmeltingChoice(CallbackInfoReturnable<ItemStack> callback) {
         if (polymek$choice != null) {
-            stack.set(PolymekDataComponents.ROBIT_SMELTING_CHOICE.get(), polymek$choice);
+            polymek$choice.write(callback.getReturnValue().getOrCreateTag());
         }
-        return stack;
     }
 }

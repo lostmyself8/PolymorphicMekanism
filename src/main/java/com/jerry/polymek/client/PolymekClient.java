@@ -4,22 +4,22 @@ import com.jerry.polymek.PolymorphicMekanism;
 import com.jerry.polymek.client.assemblicator.AssemblicatorClientIntegration;
 import com.jerry.polymek.client.qio.QIOClientIntegration;
 import com.jerry.polymek.client.robit.RobitClientIntegration;
-import net.neoforged.api.distmarker.Dist;
-import net.neoforged.bus.api.IEventBus;
-import net.neoforged.fml.common.Mod;
-import net.neoforged.fml.event.lifecycle.FMLClientSetupEvent;
+import net.minecraftforge.api.distmarker.Dist;
+import net.minecraftforge.eventbus.api.SubscribeEvent;
+import net.minecraftforge.fml.common.Mod;
+import net.minecraftforge.fml.event.lifecycle.FMLClientSetupEvent;
 
 /**
  * Isolates screen and picker registration from the dedicated-server class loader.
  */
-@Mod(value = PolymorphicMekanism.MOD_ID, dist = Dist.CLIENT)
+@Mod.EventBusSubscriber(modid = PolymorphicMekanism.MOD_ID, bus = Mod.EventBusSubscriber.Bus.MOD, value = Dist.CLIENT)
 public final class PolymekClient {
 
-    public PolymekClient(IEventBus bus) {
-        bus.addListener(this::setup);
+    private PolymekClient() {
     }
 
-    private void setup(FMLClientSetupEvent event) {
+    @SubscribeEvent
+    public static void setup(FMLClientSetupEvent event) {
         event.enqueueWork(() -> {
             AssemblicatorClientIntegration.register();
             QIOClientIntegration.register();

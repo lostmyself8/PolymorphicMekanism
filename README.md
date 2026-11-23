@@ -26,7 +26,7 @@ Polymorph natively supports the Robit Crafting Table. This mod only provides add
 
 ## Building from Source
 
-Use JDK 21 and run the Gradle Wrapper included in the project root; a separate Gradle installation is not required. The first build requires an internet connection to download dependencies.
+This branch targets Minecraft 1.20.1 with Forge 47.2.0, Mekanism 10.4.15.75 and Polymorph 0.49.10. Development runs include JEI 15.2.0.27. Use JDK 17 and the Gradle Wrapper in the project root. The first build downloads dependencies.
 
 Windows PowerShell:
 
@@ -40,13 +40,13 @@ Linux / macOS:
 sh ./gradlew build
 ```
 
-The build artifact is located in `build/libs/`. The default filename is `polymek-1.0.0.jar`; the mod ID and version are set by `mod_id` and `mod_version` in `gradle.properties`.
+The release jar is written to `build/libs/polymek-1.0.2.jar`. Its name uses `mod_id` and `mod_version` from `gradle.properties`.
 
 ### Development-only GameTests and test recipes
 
 GameTest code and the deliberately conflicting recipes used for manual testing live in the standard `test` source set under `src/test`. Development runs (`runClient`, `runServer`, `runGameTestServer`) load that source set, while `build` packages only `src/main`, so the test recipes are never included in the jar under `build/libs/`.
 
-GameTests are executed by the `runGameTestServer` task, not by Gradle's JUnit `test` task. When changing the Gradle configuration in IntelliJ IDEA, reload the Gradle project once so the generated run configurations pick up the `test` output folders.
+Run `./gradlew runGameTestServer` to execute the GameTests. The Forge development runs keep their worlds in separate directories under `build/run-forge-1.20.1`. Run `genIntellijRuns` and reload the Gradle project to regenerate IntelliJ IDEA launch configurations.
 
 ## License
 
