@@ -21,11 +21,11 @@ public abstract class MixinRecipeTransferUtil {
     @Inject(method = "transferRecipe(Lmezz/jei/api/recipe/transfer/IRecipeTransferManager;"
             + "Lnet/minecraft/world/inventory/AbstractContainerMenu;Lmezz/jei/api/gui/IRecipeLayoutDrawable;"
             + "Lnet/minecraft/world/entity/player/Player;Z)Z", at = @At("RETURN"))
-    private static void polymek$selectTransferredRecipe(IRecipeTransferManager transferManager, AbstractContainerMenu menu,
-            IRecipeLayoutDrawable<?> layout, Player player, boolean maxTransfer, CallbackInfoReturnable<Boolean> result) {
-        if (result.getReturnValueZ() && player.containerMenu == menu && layout.getRecipe() instanceof Recipe<?> recipe
+    private static void polymek$selectTransferredRecipe(IRecipeTransferManager recipeTransferManager, AbstractContainerMenu container,
+                                                        IRecipeLayoutDrawable<?> recipeLayout, Player player, boolean maxTransfer, CallbackInfoReturnable<Boolean> result) {
+        if (result.getReturnValueZ() && player.containerMenu == container && recipeLayout.getRecipe() instanceof Recipe<?> recipe
                 && RecipesWidget.get().orElse(null) instanceof ContextualRecipesWidget widget) {
-            widget.selectTransferredRecipe(menu, recipe.getId());
+            widget.selectTransferredRecipe(container, recipe.getId());
         }
     }
 }

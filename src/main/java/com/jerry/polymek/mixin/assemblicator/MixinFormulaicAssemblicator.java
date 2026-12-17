@@ -1,11 +1,11 @@
 package com.jerry.polymek.mixin.assemblicator;
 
 import com.jerry.polymek.PolymorphicMekanism;
-import com.jerry.polymek.common.network.RecipeSnapshot;
 import com.jerry.polymek.common.recipe.RecipeOption;
 import com.jerry.polymek.common.recipe.RecipeOptions;
 import com.jerry.polymek.common.recipe.RecipeTarget;
 import com.jerry.polymek.compat.assemblicator.FormulaRecipeSelection;
+import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
 import java.util.ArrayList;
 import java.util.List;
 import mekanism.api.inventory.IInventorySlot;
@@ -17,6 +17,7 @@ import mekanism.common.util.MekanismUtils;
 import net.minecraft.core.NonNullList;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.ContainerHelper;
 import net.minecraft.world.inventory.CraftingContainer;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.crafting.CraftingRecipe;
@@ -28,7 +29,6 @@ import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
-import org.spongepowered.asm.mixin.injection.Redirect;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 /** Selects exact crafting recipes while leaving grid movement, consumption and output to Mekanism. */
@@ -36,8 +36,9 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 public abstract class MixinFormulaicAssemblicator implements RecipeTarget {
 
     @Unique private static final String polymek$SELECTED_RECIPE_TAG = "polymek:selected_recipe";
+    @Unique private static final String polymek$SELECTED_INPUT_TAG = "polymek:selected_input";
     @Unique private @Nullable ResourceLocation polymek$selected;
-    @Unique private List<ItemStack> polymek$selectedInput = List.of();
+    @Unique private NonNullList<ItemStack> polymek$selectedInput = NonNullList.create();
     @Unique private @Nullable ResourceLocation polymek$lastRejected;
 
     @Shadow(remap = false) private List<IInventorySlot> craftingGridSlots;
@@ -57,8 +58,26 @@ public abstract class MixinFormulaicAssemblicator implements RecipeTarget {
     }
 
     @Unique
-    private List<ItemStack> polymek$copyInput() {
-        return craftingGridSlots.stream().map(slot -> slot.getStack().copy()).toList();
+    private void polymek$rememberInput() {
+        polymek$selectedInput = NonNullList.createWithCapacity(craftingGridSlots.size());
+        for (IInventorySlot slot : craftingGridSlots) {
+            polymek$selectedInput.add(slot.getStack().copyWithCount(1));
+        }
+    }
+
+    /** Mekanism consumes and refills one slot at a time. Missing stacks can be transient, differing stacks cannot. */
+    @Unique
+    private boolean polymek$matchesInput(boolean allowMissing) {
+        for (int i = 0; i < craftingGridSlots.size(); i++) {
+            ItemStack current = craftingGridSlots.get(i).getStack();
+            if (allowMissing && current.isEmpty()) {
+                continue;
+            }
+            if (!ItemStack.isSameItemSameTags(current, polymek$selectedInput.get(i))) {
+                return false;
+            }
+        }
+        return true;
     }
 
     @Unique
@@ -90,7 +109,9 @@ public abstract class MixinFormulaicAssemblicator implements RecipeTarget {
     public List<ItemStack> polymek$inputStacks() {
         List<ItemStack> inputs = new ArrayList<>(10);
         inputs.add(formulaSlot.getStack().copy());
-        inputs.addAll(polymek$copyInput());
+        for (IInventorySlot slot : craftingGridSlots) {
+            inputs.add(slot.getStack().copy());
+        }
         return List.copyOf(inputs);
     }
 
@@ -109,7 +130,10 @@ public abstract class MixinFormulaicAssemblicator implements RecipeTarget {
         if (craftingGridSlots.stream().allMatch(IInventorySlot::isEmpty)) {
             return null;
         }
-        return polymek$selected == null && cachedRecipe != null ? cachedRecipe.getId() : polymek$selected;
+        if (polymek$selected != null && polymek$matchesInput(false)) {
+            return polymek$selected;
+        }
+        return cachedRecipe == null ? null : cachedRecipe.getId();
     }
 
     @Override
@@ -125,12 +149,13 @@ public abstract class MixinFormulaicAssemblicator implements RecipeTarget {
         if (!polymek$canSelect() || recipe == null) {
             throw new IllegalArgumentException("Assemblicator recipe is locked or no longer matches: " + id);
         }
-        polymek$selected = id;
-        polymek$selectedInput = polymek$copyInput();
         polymek$lastRejected = null;
-        cachedRecipe = recipe;
         operatingTicks = 0;
-        if (inventory != null) {
+        if (inventory == null) {
+            polymek$selected = id;
+            polymek$rememberInput();
+            cachedRecipe = recipe;
+        } else {
             ItemStack updated = formulaSlot.getStack().copy();
             FormulaRecipeSelection.set(updated, id);
             ((ItemCraftingFormula) updated.getItem()).setInvalid(updated, false);
@@ -161,14 +186,18 @@ public abstract class MixinFormulaicAssemblicator implements RecipeTarget {
             }
         } else if (inventory == null && polymek$selected != null) {
             cachedRecipe = polymek$exact(level, polymek$template(null), polymek$selected);
-            if (cachedRecipe == null) {
-                if (RecipeSnapshot.inputsMatch(polymek$selectedInput, polymek$copyInput())) {
-                    polymek$stop(polymek$selected, callback);
-                } else {
-                    polymek$selected = null;
-                    polymek$selectedInput = List.of();
-                    polymek$lastRejected = null;
+            if (cachedRecipe != null) {
+                // The recipe itself accepts alternate layouts and ingredients. Remember the last valid one.
+                if (!polymek$matchesInput(false)) {
+                    polymek$rememberInput();
                 }
+                polymek$lastRejected = null;
+            } else if (polymek$matchesInput(false)) {
+                polymek$stop(polymek$selected, callback);
+            } else if (!polymek$matchesInput(true)) {
+                polymek$selected = null;
+                polymek$selectedInput.clear();
+                polymek$lastRejected = null;
             }
         }
     }
@@ -188,21 +217,21 @@ public abstract class MixinFormulaicAssemblicator implements RecipeTarget {
         callback.cancel();
     }
 
-    @Redirect(method = "loadFormula", at = @At(value = "NEW", target = "(Lnet/minecraft/world/level/Level;Lnet/minecraft/core/NonNullList;)Lmekanism/common/content/assemblicator/RecipeFormula;"), remap = false)
-    private RecipeFormula polymek$loadEncodedRecipe(Level level, NonNullList<ItemStack> inventory) {
-        RecipeFormula loaded = new RecipeFormula(level, inventory);
+    @ModifyExpressionValue(method = "loadFormula", remap = false, at = @At(value = "NEW",
+            target = "(Lnet/minecraft/world/level/Level;Lnet/minecraft/core/NonNullList;)Lmekanism/common/content/assemblicator/RecipeFormula;"))
+    private RecipeFormula polymek$loadEncodedRecipe(RecipeFormula loaded) {
         ResourceLocation encoded = FormulaRecipeSelection.get(formulaSlot.getStack());
         if (encoded != null) {
-            loaded.recipe = polymek$exact(level, polymek$template(inventory), encoded);
+            loaded.recipe = polymek$exact(polymek$tile().getLevel(), polymek$template(loaded.input), encoded);
         }
         return loaded;
     }
 
-    @Redirect(method = "encodeFormula", at = @At(value = "NEW", target = "(Lnet/minecraft/world/level/Level;Ljava/util/List;)Lmekanism/common/content/assemblicator/RecipeFormula;"), remap = false)
-    private RecipeFormula polymek$encodeRecipe(Level level, List<IInventorySlot> slots) {
-        RecipeFormula encoded = new RecipeFormula(level, slots);
-        if (polymek$selected != null) {
-            encoded.recipe = polymek$exact(level, polymek$template(null), polymek$selected);
+    @ModifyExpressionValue(method = "encodeFormula", remap = false, at = @At(value = "NEW",
+            target = "(Lnet/minecraft/world/level/Level;Ljava/util/List;)Lmekanism/common/content/assemblicator/RecipeFormula;"))
+    private RecipeFormula polymek$encodeRecipe(RecipeFormula encoded) {
+        if (polymek$selected != null && polymek$matchesInput(false)) {
+            encoded.recipe = polymek$exact(polymek$tile().getLevel(), polymek$template(encoded.input), polymek$selected);
         }
         if (encoded.recipe != null) {
             FormulaRecipeSelection.set(formulaSlot.getStack(), encoded.recipe.getId());
@@ -213,13 +242,25 @@ public abstract class MixinFormulaicAssemblicator implements RecipeTarget {
     @Inject(method = "load", at = @At("TAIL"))
     private void polymek$readSelection(CompoundTag tag, CallbackInfo callback) {
         polymek$selected = tag.contains(polymek$SELECTED_RECIPE_TAG) ? new ResourceLocation(tag.getString(polymek$SELECTED_RECIPE_TAG)) : null;
-        polymek$selectedInput = polymek$selected == null ? List.of() : polymek$copyInput();
+        polymek$lastRejected = null;
+        if (polymek$selected == null) {
+            polymek$selectedInput.clear();
+        } else if (tag.contains(polymek$SELECTED_INPUT_TAG)) {
+            polymek$selectedInput = NonNullList.withSize(craftingGridSlots.size(), ItemStack.EMPTY);
+            ContainerHelper.loadAllItems(tag.getCompound(polymek$SELECTED_INPUT_TAG), polymek$selectedInput);
+        } else {
+            polymek$rememberInput();
+        }
     }
 
     @Inject(method = "saveAdditional", at = @At("TAIL"))
     private void polymek$writeSelection(CompoundTag tag, CallbackInfo callback) {
         if (polymek$selected != null) {
             tag.putString(polymek$SELECTED_RECIPE_TAG, polymek$selected.toString());
+            // A complete grid already saves the material identity. Only store a separate template while it differs.
+            if (!polymek$matchesInput(false)) {
+                tag.put(polymek$SELECTED_INPUT_TAG, ContainerHelper.saveAllItems(new CompoundTag(), polymek$selectedInput));
+            }
         }
     }
 }

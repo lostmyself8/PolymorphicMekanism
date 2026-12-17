@@ -1,0 +1,12 @@
+{
+  "type": "mekanism:smelting",
+  "input": {
+    "ingredient": {
+      "tag": "minecraft:logs"
+    }
+  },
+  "output": {
+    "item": "minecraft:quartz",
+    "count": 1
+  }
+}

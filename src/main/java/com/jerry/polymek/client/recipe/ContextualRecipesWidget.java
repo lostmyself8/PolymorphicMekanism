@@ -36,12 +36,13 @@ import org.jetbrains.annotations.Nullable;
 public abstract class ContextualRecipesWidget extends AbstractRecipesWidget implements ITickingRecipesWidget {
 
     private final Consumer<RecipeSnapshot> snapshotReceiver = this::acceptSnapshot;
+    private final Tooltip lockedTooltip = Tooltip.create(PolymekLang.RECIPE_LOCKED.translate());
     private @Nullable RecipeTargetKey lastTarget;
     private List<ItemStack> lastInput = List.of();
     private @Nullable RecipeSnapshot acceptedSnapshot;
+    private @Nullable Tooltip choiceTooltip;
     private boolean initialized;
     private boolean dirty = true;
-    private boolean editable;
     private int ticksSinceQuery = 20;
 
     protected ContextualRecipesWidget(AbstractContainerScreen<?> screen) {
@@ -77,7 +78,14 @@ public abstract class ContextualRecipesWidget extends AbstractRecipesWidget impl
     }
 
     /**
-     * Rejects changed materials on every frame and hit test while keeping count-only refreshes visually stable.
+     * Uses the confirmed edit lock unless the native container synchronizes it independently of recipe replies.
+     */
+    protected boolean isPickerEditable() {
+        return acceptedSnapshot != null && acceptedSnapshot.editable();
+    }
+
+    /**
+     * Rechecks the recipe source and native edit lock before rendering or handling input.
      */
     protected final boolean enforcePickerPresentation() {
         if (!initialized) {
@@ -88,15 +96,16 @@ public abstract class ContextualRecipesWidget extends AbstractRecipesWidget impl
                 && acceptedSnapshot.matchesPresentationContext(containerScreen.getMenu().containerId, key, lastInput)
                 && acceptedSnapshot.requiresChoice() && mayPresentPicker();
         openButton.visible = present;
-        openButton.active = present && editable;
-        if (!present || !editable) {
+        openButton.active = present && isPickerEditable();
+        openButton.setTooltip(openButton.active ? choiceTooltip : lockedTooltip);
+        if (!openButton.active) {
             selectionWidget.setActive(false);
         }
         return present;
     }
 
     /**
-     * Refreshes exact inputs immediately, preserving presentation only while the materials and target still match.
+     * Refreshes exact inputs immediately, preserving presentation only for the same recipe source and target.
      */
     private @Nullable RecipeTargetKey refreshContext() {
         RecipeTargetKey key = targetKey();
@@ -117,7 +126,7 @@ public abstract class ContextualRecipesWidget extends AbstractRecipesWidget impl
 
     private void invalidatePicker() {
         acceptedSnapshot = null;
-        editable = false;
+        choiceTooltip = null;
         dirty = true;
         ticksSinceQuery = 20;
         super.setRecipesList(Set.of(), null);
@@ -176,7 +185,7 @@ public abstract class ContextualRecipesWidget extends AbstractRecipesWidget impl
      * Forwards a click from the native host to Polymorph's existing button action.
      */
     protected final boolean clickNativePickerButton(double mouseX, double mouseY, int button) {
-        if (!enforcePickerPresentation() || !editable) {
+        if (!enforcePickerPresentation() || !openButton.active) {
             return false;
         }
         synchronizePickerPosition(getXPos(), getYPos());
@@ -187,7 +196,7 @@ public abstract class ContextualRecipesWidget extends AbstractRecipesWidget impl
      * Forwards picker-panel clicks without making the detached selector button a second hit target.
      */
     protected final boolean clickPickerSelectionOnly(double mouseX, double mouseY, int button) {
-        if (!enforcePickerPresentation() || !editable) {
+        if (!enforcePickerPresentation() || !openButton.active) {
             return false;
         }
         synchronizePickerPosition(getXPos(), getYPos());
@@ -211,7 +220,7 @@ public abstract class ContextualRecipesWidget extends AbstractRecipesWidget impl
      * Handles one picker click after its native owner has established position, focus, and hit testing.
      */
     protected final void clickPickerContents(double mouseX, double mouseY, int button) {
-        if (enforcePickerPresentation() && editable) {
+        if (enforcePickerPresentation() && openButton.active) {
             super.mouseClicked(mouseX, mouseY, button);
         }
     }
@@ -266,15 +275,14 @@ public abstract class ContextualRecipesWidget extends AbstractRecipesWidget impl
         acceptedSnapshot = snapshot;
         dirty = false;
         ticksSinceQuery = 0;
-        editable = snapshot.editable();
         Set<IRecipePair> choices = new TreeSet<>();
         snapshot.options().forEach(option -> choices.add(new RecipePair(option.id(), option.output())));
         super.setRecipesList(choices, snapshot.selected().orElse(null));
         boolean missingSelection = snapshot.hasMissingSelection();
         ILangEntry tooltip = missingSelection
                 ? (choices.isEmpty() ? PolymekLang.RECIPE_MISSING_NO_MATCH : PolymekLang.RECIPE_MISSING_CHOOSE)
-                : (snapshot.editable() ? PolymekLang.RECIPE_CHOOSE : PolymekLang.RECIPE_LOCKED);
-        openButton.setTooltip(Tooltip.create(tooltip.translate()));
+                : PolymekLang.RECIPE_CHOOSE;
+        choiceTooltip = Tooltip.create(tooltip.translate());
         enforcePickerPresentation();
     }
 

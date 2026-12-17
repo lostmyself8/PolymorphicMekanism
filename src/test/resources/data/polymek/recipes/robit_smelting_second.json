@@ -1,0 +1,12 @@
+{
+  "type": "mekanism:smelting",
+  "input": {
+    "ingredient": {
+      "item": "minecraft:nautilus_shell"
+    }
+  },
+  "output": {
+    "item": "minecraft:amethyst_shard",
+    "count": 1
+  }
+}

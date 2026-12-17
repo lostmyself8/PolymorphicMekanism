@@ -10,6 +10,7 @@ import java.util.List;
 
 import mekanism.common.inventory.container.tile.FormulaicAssemblicatorContainer;
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.inventory.Slot;
 import net.minecraft.world.item.ItemStack;
 
@@ -31,6 +32,20 @@ public final class AssemblicatorRecipesWidget extends ContextualRecipesWidget {
     @Override
     protected RecipeTargetKey targetKey() {
         return new RecipeTargetKey(AssemblicatorIntegration.KIND, 0);
+    }
+
+    @Override
+    protected boolean isPickerEditable() {
+        // Mekanism synchronizes this lock for its own controls independently of our recipe queries.
+        return !menu.getTileEntity().getAutoMode();
+    }
+
+    @Override
+    public void selectRecipe(ResourceLocation recipe) {
+        // JEI also invokes selection directly, without going through the picker button.
+        if (isPickerEditable()) {
+            super.selectRecipe(recipe);
+        }
     }
 
     public void renderNativeButton(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {

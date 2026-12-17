@@ -47,6 +47,7 @@ import net.minecraftforge.gametest.PrefixGameTestTemplate;
 @GameTestHolder("polymek")
 @PrefixGameTestTemplate(false)
 public final class AssemblicatorRecipeGameTests {
+    private static final ResourceLocation DIAMOND = new ResourceLocation("polymek", "dev_conflict_diamond");
     private static final ResourceLocation PAPER_SECOND = new ResourceLocation("polymek", "formula_paper_second");
     private static final ResourceLocation BUCKET_SECOND = new ResourceLocation("polymek", "formula_bucket_second");
 
@@ -75,6 +76,118 @@ public final class AssemblicatorRecipeGameTests {
                 "The second native craft must consume the last ingredient and produce exactly one further output");
         helper.assertTrue(!before.matchesPresentationContext(19, key, target.polymek$inputStacks()),
                 "Exhausting the native input slot must immediately invalidate the old picker presentation");
+        helper.assertTrue(target.polymek$selectedRecipe() == null && !tile.hasRecipe() && !tile.craftSingle(),
+                "An exhausted grid neither advertises nor crafts the remembered choice");
+        input.setStack(new ItemStack(Items.PAPER, 4));
+        helper.assertTrue(PAPER_SECOND.equals(target.polymek$selectedRecipe()) && tile.craftSingle()
+                && input.getCount() == 3 && outputCount(tile, Items.CARROT) == 3,
+                "Replenishing an exhausted slot restores the exact selection at a different stack size");
+        helper.succeed();
+    }
+
+    @GameTest(template = "empty", templateNamespace = "polymek")
+    public static void dirtChoiceSurvivesPickingUpAndReplacingTheStack(GameTestHelper helper) {
+        var tile = machine(helper, new BlockPos(1, 1, 1));
+        IInventorySlot input = slot(tile, 26, 17);
+        input.setStack(new ItemStack(Items.DIRT, 5));
+        RecipeTarget target = (RecipeTarget) tile;
+        target.polymek$selectRecipe(DIAMOND);
+        helper.assertTrue(tile.craftSingle() && tile.craftSingle() && outputCount(tile, Items.DIAMOND) == 2,
+                "Repeated native crafts start with the selected diamond output");
+        ItemStack held = input.getStack().copy();
+        input.setStack(ItemStack.EMPTY);
+        helper.assertTrue(target.polymek$selectedRecipe() == null && target.polymek$options().isEmpty()
+                && !tile.hasRecipe() && !tile.craftSingle(), "Picking up the entire stack clears the active recipe");
+        helper.runAfterDelay(2, () -> {
+            input.setStack(held);
+            helper.assertTrue(DIAMOND.equals(target.polymek$selectedRecipe()) && tile.craftSingle(),
+                    "Replacing the picked-up dirt restores the chosen recipe without a second click");
+            helper.assertTrue(input.getCount() == 2 && outputCount(tile, Items.DIAMOND) == 3 && outputCount(tile, Items.EMERALD) == 0,
+                    "Only one more dirt is consumed and the output stays diamond");
+            helper.succeed();
+        });
+    }
+
+    @GameTest(template = "empty", templateNamespace = "polymek")
+    public static void multiSlotChoiceSurvivesPartialRefillAndReload(GameTestHelper helper) {
+        var tile = machine(helper, new BlockPos(1, 1, 1));
+        IInventorySlot top = slot(tile, 26, 17);
+        IInventorySlot bottom = slot(tile, 26, 35);
+        top.setStack(new ItemStack(Items.OAK_PLANKS));
+        bottom.setStack(new ItemStack(Items.OAK_PLANKS, 2));
+        RecipeTarget target = (RecipeTarget) tile;
+        var choice = target.polymek$options().stream().filter(option -> !option.id().equals(target.polymek$selectedRecipe()))
+                .findFirst().orElseThrow(() -> new IllegalStateException("Expected two recipes for vertically stacked oak planks"));
+        target.polymek$selectRecipe(choice.id());
+        helper.assertTrue(tile.craftSingle() && top.isEmpty() && bottom.getCount() == 1,
+                "Consuming an uneven pair leaves a partial grid");
+        helper.assertTrue(!choice.id().equals(target.polymek$selectedRecipe()) && target.polymek$options().stream()
+                .anyMatch(option -> option.output().is(Items.OAK_BUTTON)), "The remaining plank has its own native recipe");
+        bottom.setStack(ItemStack.EMPTY);
+        var restored = machine(helper, new BlockPos(3, 1, 1));
+        restored.load(tile.saveWithFullMetadata());
+        RecipeTarget reloaded = (RecipeTarget) restored;
+        helper.assertTrue(reloaded.polymek$selectedRecipe() == null && !restored.craftSingle(),
+                "Saving an empty machine keeps its remembered choice inactive");
+        slot(restored, 26, 17).setStack(new ItemStack(Items.OAK_PLANKS, 3));
+        helper.assertTrue(!choice.id().equals(reloaded.polymek$selectedRecipe()), "One replenished slot does not activate a two-slot choice");
+        slot(restored, 26, 35).setStack(new ItemStack(Items.OAK_PLANKS));
+        helper.assertTrue(choice.id().equals(reloaded.polymek$selectedRecipe()) && restored.craftSingle()
+                && outputCount(restored, choice.output().getItem()) == 2 * choice.output().getCount(),
+                "Finishing the refill restores the selected output across a save and load");
+        helper.succeed();
+    }
+
+    @GameTest(template = "empty", templateNamespace = "polymek")
+    public static void missingManualChoiceStillBlocksConflictsAfterRefill(GameTestHelper helper) {
+        var tile = machine(helper, new BlockPos(1, 1, 1));
+        IInventorySlot input = slot(tile, 26, 17);
+        input.setStack(new ItemStack(Items.DIRT, 2));
+        ((RecipeTarget) tile).polymek$selectRecipe(DIAMOND);
+        input.setStack(ItemStack.EMPTY);
+        IInventorySlot moved = slot(tile, 44, 35);
+        moved.setStack(new ItemStack(Items.DIRT, 2));
+        helper.assertTrue(DIAMOND.equals(((RecipeTarget) tile).polymek$selectedRecipe()),
+                "A matching shapeless recipe follows the material to a different slot");
+        moved.setStack(ItemStack.EMPTY);
+        var saved = tile.saveWithFullMetadata();
+        ResourceLocation removed = new ResourceLocation("polymek", "removed_manual_recipe");
+        saved.putString("polymek:selected_recipe", removed.toString());
+        var restored = machine(helper, new BlockPos(3, 1, 1));
+        restored.load(saved);
+        RecipeTarget target = (RecipeTarget) restored;
+        IInventorySlot refill = slot(restored, 44, 35);
+        refill.setStack(new ItemStack(Items.DIRT, 4));
+        helper.assertTrue(removed.equals(target.polymek$selectedRecipe()) && !restored.hasRecipe()
+                && !restored.craftSingle() && refill.getCount() == 4,
+                "A missing choice on the same material blocks competing outputs even after a count change");
+        target.polymek$selectRecipe(DIAMOND);
+        helper.assertTrue(restored.craftSingle() && outputCount(restored, Items.DIAMOND) == 1,
+                "Explicit reselection repairs the missing choice");
+        helper.succeed();
+    }
+
+    @GameTest(template = "empty", templateNamespace = "polymek")
+    public static void editingAnEncodedFormulaPreservesTheIndependentManualChoice(GameTestHelper helper) {
+        ItemStack encoded = encodedFormula(helper);
+        var tile = machine(helper, new BlockPos(3, 1, 1));
+        IInventorySlot input = slot(tile, 26, 17);
+        input.setStack(new ItemStack(Items.DIRT));
+        RecipeTarget target = (RecipeTarget) tile;
+        target.polymek$selectRecipe(DIAMOND);
+        input.setStack(ItemStack.EMPTY);
+        tile.getFormulaSlot().setStack(encoded);
+        ResourceLocation apple = new ResourceLocation("polymek", "formula_paper_first");
+        target.polymek$selectRecipe(apple);
+        input.setStack(new ItemStack(Items.PAPER));
+        helper.assertTrue(apple.equals(target.polymek$selectedRecipe()) && tile.craftSingle() && outputCount(tile, Items.APPLE) == 1,
+                "An installed formula uses its own edited recipe");
+        tile.getFormulaSlot().setStack(MekanismItems.CRAFTING_FORMULA.getItemStack());
+        input.setStack(new ItemStack(Items.DIRT));
+        tile.encodeFormula();
+        helper.assertTrue(DIAMOND.equals(FormulaRecipeSelection.get(tile.getFormulaSlot().getStack()))
+                && tile.craftSingle() && outputCount(tile, Items.DIAMOND) == 1,
+                "A blank formula encodes the restored manual choice independently of the edited formula");
         helper.succeed();
     }
 
@@ -99,8 +212,7 @@ public final class AssemblicatorRecipeGameTests {
         input.setStack(new ItemStack(Items.DIRT));
         tile.getFormulaSlot().setStack(MekanismItems.CRAFTING_FORMULA.getItemStack());
         RecipeTarget target = (RecipeTarget) tile;
-        ResourceLocation diamond = new ResourceLocation("polymek", "dev_conflict_diamond");
-        target.polymek$selectRecipe(diamond);
+        target.polymek$selectRecipe(DIAMOND);
 
         input.setStack(new ItemStack(Items.OAK_LOG));
         helper.runAfterDelay(1, () -> {
@@ -108,7 +220,7 @@ public final class AssemblicatorRecipeGameTests {
             helper.assertTrue(options.size() == 1 && options.get(0).output().is(Items.OAK_PLANKS), "The changed input has only the native oak-plank recipe");
             ResourceLocation planks = options.get(0).id();
             helper.assertTrue(planks.equals(target.polymek$selectedRecipe()), "The unique native recipe is selected before any craft or picker click");
-            helper.assertTrue(!diamond.equals(target.polymek$selectedRecipe()), "The stale conflict selection is cleared after the input changes");
+            helper.assertTrue(!DIAMOND.equals(target.polymek$selectedRecipe()), "The stale conflict selection is cleared after the input changes");
             tile.getFormulaSlot().setStack(MekanismItems.CRAFTING_FORMULA.getItemStack());
             tile.encodeFormula();
             helper.assertTrue(planks.equals(FormulaRecipeSelection.get(tile.getFormulaSlot().getStack())),

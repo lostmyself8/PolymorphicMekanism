@@ -6,14 +6,18 @@ import com.jerry.polymek.common.network.RecipeSelectPayload;
 import com.jerry.polymek.common.recipe.RecipeTarget;
 import com.jerry.polymek.common.recipe.RecipeTargetKey;
 import com.jerry.polymek.compat.assemblicator.AssemblicatorIntegration;
+import com.jerry.polymek.compat.assemblicator.FormulaRecipeSelection;
+import com.jerry.polymek.compat.qio.QIOIntegration;
 import com.mojang.authlib.GameProfile;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 import mekanism.common.inventory.container.tile.FormulaicAssemblicatorContainer;
 import mekanism.common.registries.MekanismBlocks;
 import mekanism.common.registries.MekanismItems;
 import mekanism.common.tile.machine.TileEntityFormulaicAssemblicator;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.NonNullList;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.resources.ResourceLocation;
@@ -27,6 +31,60 @@ import net.minecraftforge.gametest.PrefixGameTestTemplate;
 @GameTestHolder("polymek")
 @PrefixGameTestTemplate(false)
 public final class RecipeNetworkGameTests {
+
+    @GameTest(template = "empty", templateNamespace = "polymek")
+    public static void encodedFormulaKeepsPresentationAcrossGridChangesOnly(GameTestHelper helper) {
+        RecipeTargetKey key = new RecipeTargetKey(AssemblicatorIntegration.KIND, 0);
+        NonNullList<ItemStack> template = NonNullList.withSize(9, ItemStack.EMPTY);
+        template.set(0, new ItemStack(Items.PAPER));
+        ItemStack formula = MekanismItems.CRAFTING_FORMULA.getItemStack();
+        MekanismItems.CRAFTING_FORMULA.get().setInventory(formula, template);
+        NonNullList<ItemStack> inputs = NonNullList.withSize(10, ItemStack.EMPTY);
+        inputs.set(0, formula);
+        RecipeSnapshot empty = new RecipeSnapshot(17, key, inputs, List.of(), Optional.empty(), true);
+        inputs.set(1, new ItemStack(Items.DIRT));
+        helper.assertTrue(empty.matchesPresentationContext(17, key, inputs) && !empty.matchesContext(17, key, inputs),
+                "An encoded template survives loading the grid, but the old empty-grid reply must be rejected");
+        RecipeSnapshot loaded = new RecipeSnapshot(17, key, inputs, List.of(), Optional.empty(), true);
+        inputs.set(1, ItemStack.EMPTY);
+        helper.assertTrue(loaded.matchesPresentationContext(17, key, inputs) && !loaded.matchesContext(17, key, inputs),
+                "Clearing the grid preserves the template picker without accepting a late loaded-grid reply");
+        helper.assertTrue(!loaded.matchesPresentationContext(18, key, inputs)
+                        && !loaded.matchesPresentationContext(17, new RecipeTargetKey(key.kind(), 1), inputs)
+                        && !loaded.matchesPresentationContext(17, key, inputs.subList(0, 9)),
+                "The same card cannot transfer its picker to another menu, target, or slot layout");
+
+        ItemStack reselected = formula.copy();
+        FormulaRecipeSelection.set(reselected, new ResourceLocation("polymek", "formula_paper_second"));
+        inputs.set(0, reselected);
+        helper.assertTrue(!empty.matchesPresentationContext(17, key, inputs),
+                "Changing only the recipe stored on a card must discard the previous selection");
+        template.set(0, new ItemStack(Items.DIRT));
+        MekanismItems.CRAFTING_FORMULA.get().setInventory(formula, template);
+        inputs.set(0, formula);
+        helper.assertTrue(!empty.matchesPresentationContext(17, key, inputs),
+                "A different encoded template must discard the previous picker");
+
+        RecipeTargetKey qio = new RecipeTargetKey(QIOIntegration.KIND, 0);
+        NonNullList<ItemStack> grid = NonNullList.withSize(9, ItemStack.EMPTY);
+        grid.set(0, formula);
+        RecipeSnapshot workbench = new RecipeSnapshot(17, qio, grid, List.of(), Optional.empty(), true);
+        grid.set(1, new ItemStack(Items.DIRT));
+        helper.assertTrue(!workbench.matchesPresentationContext(17, qio, grid),
+                "An encoded formula used as a crafting ingredient must never mask changes to other ingredients");
+
+        for (ItemStack blank : List.of(ItemStack.EMPTY, MekanismItems.CRAFTING_FORMULA.getItemStack())) {
+            inputs.set(0, blank);
+            inputs.set(1, new ItemStack(Items.DIRT));
+            helper.assertTrue(!loaded.matchesPresentationContext(17, key, inputs),
+                    "Removing or clearing a card must immediately release its picker");
+            RecipeSnapshot manual = new RecipeSnapshot(17, key, inputs, List.of(), Optional.empty(), true);
+            inputs.set(1, ItemStack.EMPTY);
+            helper.assertTrue(!manual.matchesPresentationContext(17, key, inputs),
+                    "Without an encoded card the actual grid must determine picker visibility");
+        }
+        helper.succeed();
+    }
 
     @GameTest(template = "empty", templateNamespace = "polymek")
     public static void machineInputSnapshotMatchesNativeClientSlotOrder(GameTestHelper helper) {

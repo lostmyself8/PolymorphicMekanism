@@ -2,8 +2,10 @@ package com.jerry.polymek.common.network;
 
 import com.jerry.polymek.common.recipe.RecipeOption;
 import com.jerry.polymek.common.recipe.RecipeTargetKey;
+import com.jerry.polymek.compat.assemblicator.AssemblicatorIntegration;
 import java.util.List;
 import java.util.Optional;
+import mekanism.common.item.ItemCraftingFormula;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.ItemStack;
 
@@ -41,13 +43,20 @@ public record RecipeSnapshot(int containerId, RecipeTargetKey target, List<ItemS
     }
 
     /**
-     * Keeps the last confirmed presentation during a count-only refresh, without treating its options as current
-     * authority. Empty slots, material tags, slot order, menu, and target must still match. New replies must
-     * use {@link #matchesContext(int, RecipeTargetKey, List)} so count-sensitive recipes refresh against exact inputs.
+     * Keeps the last confirmed picker while its recipe source is unchanged. An encoded assemblicator formula
+     * supplies the entire template. Other contexts depend on every material, tag and occupied slot.
+     * New replies always require {@link #matchesContext(int, RecipeTargetKey, List)} against all exact inputs.
      */
     public boolean matchesPresentationContext(int containerId, RecipeTargetKey target, List<ItemStack> inputs) {
         if (this.containerId != containerId || !this.target.equals(target) || this.inputs.size() != inputs.size()) {
             return false;
+        }
+        if (inputs.size() == 10 && target.index() == 0 && target.kind().equals(AssemblicatorIntegration.KIND)) {
+            ItemStack card = this.inputs.get(0);
+            if (card.getItem() instanceof ItemCraftingFormula formula && formula.hasInventory(card)) {
+                // Compare the whole card, including the selected recipe, without decoding its nine stored stacks.
+                return ItemStack.matches(card, inputs.get(0));
+            }
         }
         for (int slot = 0; slot < this.inputs.size(); slot++) {
             ItemStack previous = this.inputs.get(slot);

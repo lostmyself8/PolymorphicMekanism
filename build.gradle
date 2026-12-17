@@ -24,9 +24,24 @@ java.toolchain.languageVersion = JavaLanguageVersion.of(17)
 
 repositories {
     mavenCentral()
-    maven { url = 'https://modmaven.dev/'; content { includeGroup 'mekanism' } }
-    maven { url = 'https://maven.blamejared.com/'; content { includeGroup 'mezz.jei' } }
-    maven { url = 'https://cursemaven.com'; content { includeGroup 'curse.maven' } }
+    maven {
+        url = 'https://modmaven.dev/'
+        content {
+            includeGroup 'mekanism'
+        }
+    }
+    maven {
+        url = 'https://maven.blamejared.com/'
+        content {
+            includeGroup 'mezz.jei'
+        }
+    }
+    maven {
+        url = 'https://cursemaven.com'
+        content {
+            includeGroup 'curse.maven'
+        }
+    }
 }
 
 sourceSets {
@@ -37,13 +52,17 @@ sourceSets {
     }
 }
 
+jarJar.enable()
+
 minecraft {
     mappings channel: 'official', version: minecraft_version
     copyIdeResources = true
     runs {
         configureEach {
-            workingDirectory project.file("build/run-forge-1.20.1/${name}")
-            property 'forge.enabledGameTestNamespaces', mod_id
+            workingDirectory project.file('run')
+            property 'forge.logging.markers', 'REGISTRIES'
+            property 'forge.logging.console.level', 'debug'
+
             mods {
                 "${mod_id}" {
                     source sourceSets.main
@@ -51,12 +70,23 @@ minecraft {
                 }
             }
         }
-        client {}
-        server { args '--nogui' }
-        gameTestServer {}
+
+        client {
+            property 'forge.enabledGameTestNamespaces', mod_id
+        }
+
+        server {
+            property 'forge.enabledGameTestNamespaces', mod_id
+            args '--nogui'
+        }
+
+        gameTestServer {
+            property 'forge.enabledGameTestNamespaces', mod_id
+        }
+
         data {
-            args '--mod', mod_id, '--all', '--output', file('src/generated/resources'),
-                    '--existing', file('src/main/resources')
+            workingDirectory project.file('run-data')
+            args '--mod', mod_id, '--all', '--output', file('src/generated/resources/'), '--existing', file('src/main/resources/')
         }
     }
 }
@@ -73,6 +103,10 @@ dependencies {
     compileOnly fg.deobf("mezz.jei:jei-${minecraft_version}-common-api:${jei_version}")
     runtimeOnly fg.deobf("mezz.jei:jei-${minecraft_version}-forge:${jei_version}")
     annotationProcessor 'org.spongepowered:mixin:0.8.5:processor'
+    compileOnly(annotationProcessor("io.github.llamalad7:mixinextras-common:${mixinextras_version}"))
+    implementation(jarJar("io.github.llamalad7:mixinextras-forge:${mixinextras_version}")) {
+        jarJar.ranged(it, "[${mixinextras_version},)")
+    }
 }
 
 tasks.withType(JavaCompile).configureEach { options.encoding = 'UTF-8' }
@@ -90,10 +124,19 @@ processResources {
     filesMatching('META-INF/mods.toml') { expand metadata }
 }
 
-jar.finalizedBy 'reobfJar'
+tasks.named('jar') {
+    destinationDirectory = layout.buildDirectory.dir('slim')
+    archiveClassifier = 'slim'
+    finalizedBy 'reobfJar'
+}
+
+tasks.named('jarJar') {
+    archiveClassifier = ''
+    finalizedBy 'reobfJarJar'
+}
 
 publishing {
-    publications { mavenJava(MavenPublication) { artifact jar } }
+    publications { mavenJava(MavenPublication) { artifact tasks.named('jarJar') } }
     repositories { maven { url layout.projectDirectory.dir('repo') } }
 }
 
